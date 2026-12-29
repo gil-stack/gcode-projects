@@ -1,0 +1,2063 @@
+diff --git a/apps/server/src/mcp/OrchestratorMcpService.ts b/apps/server/src/mcp/OrchestratorMcpService.ts
+index 98d084b2..57d9eb03 100644
+--- a/apps/server/src/mcp/OrchestratorMcpService.ts
++++ b/apps/server/src/mcp/OrchestratorMcpService.ts
+@@ -1,3 +1,9 @@
++import {
++  architectProfile,
++  isArchitect,
++  projectArchitectEnabled,
++} from "../orchestration-v2/projectArchitect.ts";
++import { selectArchitectTarget } from "./architectPolicy.ts";
+ import { graphemePrefix } from "@t3tools/shared/graphemes";
+
+ import {
+@@ -3545,6 +3551,12 @@ const make = Effect.gen(function* () {
+       if (input.target !== undefined && environmentId !== undefined) {
+         yield* requireCapability(callerScope);
+         const scope = yield* requireThreadScope(callerScope, "delegate_task");
++        if (projectArchitectEnabled()) {
++          const source = yield* loadCallerRecords(scope.thread.threadId, []);
++          if (isArchitect(source.thread) || source.thread.tags?.includes("gcode:worker")) {
++            return yield* failure("invalid_request", "El piloto solo permite delegación local.");
++          }
++        }
+         // The task's child runs as an ordinary thread there; this thread keeps the task.
+         const { taskId } = yield* remoteDelegation.delegate(scope, {
+           ...input,
+@@ -3586,6 +3598,25 @@ const make = Effect.gen(function* () {
+         operation: "delegate-task",
+       });
+       const isRetryOfAcceptedDelegation = yield* threadManagement.hasReceipt(commandId);
++      const managed = isArchitect(parent.thread);
++      const profile = architectProfile(parent.thread.tags);
++      if (
++        !isRetryOfAcceptedDelegation &&
++        (parent.thread.tags?.includes("gcode:worker") ||
++          (managed &&
++            (!projectArchitectEnabled() ||
++              parent.thread.tags?.includes("gcode:paused") ||
++              !input.clientRequestId ||
++              input.mode === "wait" ||
++              input.isolation !== "worktree" ||
++              !input.target?.model ||
++              input.target.providerInstanceId !== parent.thread.modelSelection.instanceId)))
++      ) {
++        return yield* failure(
++          "invalid_request",
++          "Requiere arquitecto activo, clientRequestId, worktree, modo async y modelo explícito de la misma instancia.",
++        );
++      }
+       const target = yield* resolveTargetRechecking({
+         parent,
+         target: input.target,
+@@ -3603,6 +3634,32 @@ const make = Effect.gen(function* () {
+         parent.thread.interactionMode,
+         input.interactionMode,
+       );
++      let selection = target.modelSelection;
++      let reason = "";
++      if (managed && !isRetryOfAcceptedDelegation) {
++        const available = withWorkspaceModels(
++          yield* loadProviders,
++          yield* parentWorkspaceCwd(parent),
++        );
++        const provider = available.find(
++          (candidate) => candidate.instanceId === selection.instanceId,
++        );
++        if (!provider || selection.model !== input.target?.model)
++          return yield* failure("model_unavailable", "El modelo solicitado no está disponible.");
++        const policy = yield* Effect.try({
++          try: () =>
++            selectArchitectTarget({
++              provider,
++              model: selection.model,
++              profile,
++              risk: input.role === "review" ? "high" : input.role === "research" ? "low" : "normal",
++              options: input.target?.options,
++            }),
++          catch: (error) => failure("invalid_request", errorMessage(error)),
++        });
++        selection = { ...selection, options: policy.options };
++        reason = policy.reason;
++      }
+       let workspaceStrategy: OrchestrationV2ThreadLaunchWorkspaceStrategy | undefined;
+       const childRepositories = Effect.fn("OrchestratorMcpService.childRepositories")(function* () {
+         const repositories = yield* threadLaunch
+@@ -3630,6 +3687,8 @@ const make = Effect.gen(function* () {
+         !isRetryOfAcceptedDelegation &&
+         (yield* threadLaunch.isNonGitProject(parent.thread.projectId))
+       ) {
++        if (managed)
++          return yield* failure("invalid_request", "Proyectos requiere un repositorio Git.");
+         const repositories = yield* childRepositories();
+         // A plain project folder has no commit of its own: each repository starts from the
+         // parent's branch where it has it, and `HEAD` leaves it on its default branch.
+@@ -3678,7 +3737,7 @@ const make = Effect.gen(function* () {
+             ));
+         workspaceStrategy = {
+           type: "worktree",
+-          baseRef: branchAtBase ? branch : base.commitSha,
++          baseRef: !managed && branchAtBase ? branch : base.commitSha,
+           startFromOrigin: false,
+           // Past its cap the launch's default selection takes no nested repository. A parent in a
+           // worktree keeps the launch default: its saved selection may name untracked folders.
+@@ -3704,7 +3763,21 @@ const make = Effect.gen(function* () {
+               parentNodeId,
+               task: taskPrompt(input),
+               ...(title === undefined ? {} : { title }),
+-              modelSelection: target.modelSelection,
++              modelSelection: selection,
++              ...(managed && workspaceStrategy?.type === "worktree"
++                ? {
++                    projectAssignment: {
++                      profile,
++                      reason,
++                      baseCommit: workspaceStrategy.baseRef,
++                      requested: {
++                        instanceId: selection.instanceId,
++                        model: selection.model,
++                        options: input.target?.options ?? [],
++                      },
++                    },
++                  }
++                : {}),
+               runtimeMode,
+               interactionMode,
+               ...(workspaceStrategy === undefined ? {} : { workspaceStrategy }),
+@@ -3993,6 +4066,12 @@ const make = Effect.gen(function* () {
+     createThreads: Effect.fn("OrchestratorMcpService.createThreads")(
+       function* (callerScope, input) {
+         const { scope, parent } = yield* loadThreadCaller(callerScope, "create_threads");
++        if (isArchitect(parent.thread) || parent.thread.tags?.includes("gcode:worker")) {
++          return yield* failure(
++            "invalid_request",
++            "En Proyectos usa delegate_task desde el arquitecto.",
++          );
++        }
+         const parentRun = ThreadManagementService.latestActiveRun(parent);
+         if (
+           parentRun === undefined ||
+diff --git a/apps/server/src/orchestration-v2/Orchestrator.ts b/apps/server/src/orchestration-v2/Orchestrator.ts
+index 4ac545d8..411b49b1 100644
+--- a/apps/server/src/orchestration-v2/Orchestrator.ts
++++ b/apps/server/src/orchestration-v2/Orchestrator.ts
+@@ -1,3 +1,4 @@
++import { architectProfile, isArchitect, projectArchitectEnabled } from "./projectArchitect.ts";
+ import { graphemeSegmenter } from "@t3tools/shared/graphemes";
+
+ import {
+@@ -5068,7 +5069,21 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
+       (yield* serverSettings.getSettings.pipe(Effect.orDie)).threadGroupsEnabled
+         ? command.group
+         : undefined;
++    if (
++      command.projectArchitect &&
++      (!projectArchitectEnabled() ||
++        command.createdBy !== "user" ||
++        command.delegatedFrom ||
++        command.workflowRun)
++    ) {
++      return yield* new OrchestratorDispatchError({
++        commandId: command.commandId,
++        commandType: command.type,
++        cause: "Project architect not available.",
++      });
++    }
+     const thread: OrchestrationV2AppThread = {
++      ...(command.projectArchitect ? { tags: ["gcode:architect"] } : {}),
+       createdBy: command.createdBy,
+       creationSource: command.creationSource,
+       id: command.threadId,
+@@ -5536,6 +5551,27 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
+         cause: `Thread ${command.threadId} is settled or archived and cannot watch pull requests.`,
+       });
+     }
++    if (
++      command.type === "thread.tag.set" &&
++      command.tag.startsWith("gcode:") &&
++      (!projectArchitectEnabled() ||
++        thread.lineage.parentThreadId !== null ||
++        (command.tag !== "gcode:architect" &&
++          (!isArchitect(thread) ||
++            ![
++              "gcode:paused",
++              "gcode:profile:balanced",
++              "gcode:profile:quality",
++              "gcode:profile:fast",
++            ].includes(command.tag))) ||
++        (command.tag === "gcode:architect" && !command.tagged))
++    ) {
++      return yield* new OrchestratorDispatchError({
++        commandId: command.commandId,
++        commandType: command.type,
++        cause: "Invalid project control for this thread.",
++      });
++    }
+     // Child tasks report to their parent, which owns PR monitoring; child watches would cause unrelated wakes.
+     if (
+       command.type === "thread.pull-request.watch" &&
+@@ -6379,7 +6415,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
+                 updatedAt: now,
+               };
+         case "thread.tag.set": {
+-          const current = thread.tags ?? [];
++          const current =
++            command.tagged && command.tag.startsWith("gcode:profile:")
++              ? (thread.tags ?? []).filter((tag) => !tag.startsWith("gcode:profile:"))
++              : (thread.tags ?? []);
+           return {
+             ...thread,
+             tags: command.tagged
+@@ -11892,6 +11931,39 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
+             (cause) => new OrchestratorProjectionError({ threadId: command.parentThreadId, cause }),
+           ),
+         );
++      const root = parentProjection.thread;
++      const assignment = command.projectAssignment;
++      if (isArchitect(root) || root.tags?.includes("gcode:worker") || assignment !== undefined) {
++        const reject = (cause: string) =>
++          new OrchestratorDispatchError({
++            commandId: command.commandId,
++            commandType: command.type,
++            cause,
++          });
++        if (
++          !projectArchitectEnabled() ||
++          !isArchitect(root) ||
++          !assignment ||
++          command.createdBy !== "agent" ||
++          command.creationSource !== "mcp" ||
++          command.workspaceStrategy?.type !== "worktree" ||
++          command.workspaceStrategy.baseRef !== assignment.baseCommit ||
++          root.modelSelection.instanceId !== command.modelSelection.instanceId ||
++          root.archivedAt !== null ||
++          root.tags?.includes("gcode:paused") ||
++          assignment.profile !== architectProfile(root.tags)
++        ) {
++          return yield* reject("La delegación no está autorizada o cambió el estado del proyecto.");
++        }
++        const active = yield* projectionStore
++          .countProjectWorkers()
++          .pipe(
++            Effect.mapError(
++              (cause) => new OrchestratorProjectionError({ threadId: root.id, cause }),
++            ),
++          );
++        if (active >= 3) return yield* reject("Hay tres trabajadores activos en este entorno.");
++      }
+       const parentRun = parentProjection.runs.find(
+         (candidate) => candidate.id === command.parentRunId,
+       );
+@@ -11970,11 +12042,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
+           createdBy: command.createdBy,
+           creationSource: command.creationSource,
+         }),
++        ...(assignment ? { tags: ["gcode:worker"] } : {}),
+         runtimeMode: command.runtimeMode,
+         interactionMode: command.interactionMode,
+         ...(command.workspaceStrategy === undefined ? {} : { branch: null, worktreePath: null }),
+       };
+       const task: OrchestrationV2Subagent = {
++        ...(assignment ? { projectAssignment: assignment } : {}),
+         id: taskNodeId,
+         threadId: command.parentThreadId,
+         runId: parentRun.id,
+diff --git a/apps/server/src/orchestration-v2/ProjectionStore.ts b/apps/server/src/orchestration-v2/ProjectionStore.ts
+index 9bdc34fd..69265da6 100644
+--- a/apps/server/src/orchestration-v2/ProjectionStore.ts
++++ b/apps/server/src/orchestration-v2/ProjectionStore.ts
+@@ -925,6 +925,7 @@ export interface ProjectionStoreV2Shape {
+     threadId: ThreadId,
+     limit: number,
+   ) => Effect.Effect<number, ProjectionStoreV2Error>;
++  readonly countProjectWorkers: () => Effect.Effect<number, ProjectionStoreV2Error>;
+   readonly getSubagentCount: (threadId: ThreadId) => Effect.Effect<number, ProjectionStoreV2Error>;
+   readonly getRunCount: (threadId: ThreadId) => Effect.Effect<number, ProjectionStoreV2Error>;
+   /** Child threads of the thread's app-owned tasks, in task order, without decoding the tasks. */
+@@ -10225,6 +10226,13 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
+         Effect.map((rows) => rows[0]?.count ?? 0),
+         Effect.mapError(controlReadError(threadId)),
+       );
++    const countProjectWorkers = () =>
++      sql<{ count: number }>`SELECT COUNT(*) AS count FROM orchestration_v2_projection_subagents
++        WHERE origin = 'app_owned' AND status IN ('pending','running','waiting','idle')
++          AND json_type(payload_json, '$.projectAssignment') = 'object'`.pipe(
++        Effect.map((rows) => rows[0]?.count ?? 0),
++        Effect.mapError(shellSnapshotReadError),
++      );
+     const getSubagentCount: ProjectionStoreV2Shape["getSubagentCount"] = (threadId) =>
+       sql<{
+         count: number;
+@@ -15165,6 +15173,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
+       isNodeStored: readOnReader(isNodeStored),
+       getMessageCount: readOnReader(getMessageCount),
+       getTranscriptByteFloor: readOnReader(getTranscriptByteFloor),
++      countProjectWorkers,
+       getSubagentCount: readOnReader(getSubagentCount),
+       getRunCount: readOnReader(getRunCount),
+       listAppOwnedChildThreadIds: readOnReader(listAppOwnedChildThreadIds),
+diff --git a/apps/server/src/orchestration-v2/ProviderTurnStartService.ts b/apps/server/src/orchestration-v2/ProviderTurnStartService.ts
+index 291010d9..c40fd9cd 100644
+--- a/apps/server/src/orchestration-v2/ProviderTurnStartService.ts
++++ b/apps/server/src/orchestration-v2/ProviderTurnStartService.ts
+@@ -1,3 +1,4 @@
++import { projectContext } from "./projectArchitect.ts";
+ import {
+   CommandId,
+   RunId,
+@@ -3465,7 +3466,12 @@ export const layer: Layer.Layer<
+             ),
+             ...(pendingSideChatHandoff === undefined ? [] : [pendingSideChatHandoff]),
+           ];
+-          const context = [delivery.context, sideChatContext, turnContext]
++          const context = [
++            projectContext(projection.thread),
++            delivery.context,
++            sideChatContext,
++            turnContext,
++          ]
+             .filter((part) => part !== "")
+             .join("\n\n");
+           const { restartContinuationOfRunId: _resumedRunId, ...promptedInput } = turnInput;
+diff --git a/apps/server/src/orchestration-v2/runtimeLayer.test.ts b/apps/server/src/orchestration-v2/runtimeLayer.test.ts
+index f112d9e5..a82f5a0f 100644
+--- a/apps/server/src/orchestration-v2/runtimeLayer.test.ts
++++ b/apps/server/src/orchestration-v2/runtimeLayer.test.ts
+@@ -2138,6 +2138,121 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
+     }),
+   );
+
++  it.effect(
++    "keeps project assignments on receipt replay and refuses paused, stale or excess work",
++    () =>
++      Effect.gen(function* () {
++        vi.stubEnv("T3CODE_PROJECT_ARCHITECT", "1");
++        yield* Effect.addFinalizer(() => Effect.sync(() => vi.unstubAllEnvs()));
++        const orchestrator = yield* Orchestrator.OrchestratorV2;
++        const parentThreadId = ThreadId.make("projects:parent");
++        const id = (key: string) => CommandId.make("projects:" + key);
++        yield* orchestrator.dispatch({
++          type: "thread.create",
++          createdBy: "user",
++          creationSource: "web",
++          commandId: id("create"),
++          threadId: parentThreadId,
++          projectId: ProjectId.make("projects:test"),
++          title: "Exportar movimientos",
++          modelSelection,
++          runtimeMode: "full-access",
++          interactionMode: "default",
++          branch: null,
++          worktreePath: process.cwd(),
++          projectArchitect: true,
++        });
++        const control = (key: string, tag: string, tagged = true) =>
++          orchestrator.dispatch({
++            type: "thread.tag.set",
++            commandId: id(key),
++            threadId: parentThreadId,
++            tag: "gcode:" + tag,
++            tagged,
++          });
++        yield* control("activate", "architect");
++        yield* control("fast", "profile:fast");
++        yield* control("quality", "profile:quality");
++        const read = () => orchestrator.getThreadProjection(parentThreadId);
++        assert.deepEqual((yield* read()).thread.tags, ["gcode:architect", "gcode:profile:quality"]);
++        yield* orchestrator.dispatch({
++          type: "message.dispatch",
++          createdBy: "user",
++          creationSource: "web",
++          commandId: id("start"),
++          threadId: parentThreadId,
++          messageId: MessageId.make("projects:message"),
++          text: "Revisar CSV",
++          attachments: [],
++          dispatchMode: { type: "start_immediately" },
++        });
++        const run = (yield* read()).runs[0]!;
++        const baseCommit = "a".repeat(40);
++        const delegate = (key: string, profile: "fast" | "quality" = "quality") =>
++          orchestrator.dispatch({
++            type: "delegated_task.request",
++            createdBy: "agent",
++            creationSource: "mcp",
++            commandId: id(key),
++            parentThreadId,
++            parentRunId: run.id,
++            parentNodeId: run.rootNodeId!,
++            task: "Verify tenant filters.",
++            modelSelection: {
++              ...modelSelection,
++              options: [{ id: "reasoningEffort", value: "high" }],
++            },
++            runtimeMode: "full-access",
++            interactionMode: "default",
++            completionWake: "always",
++            workspaceStrategy: { type: "worktree", baseRef: baseCommit, startFromOrigin: false },
++            projectAssignment: {
++              requested: modelSelection,
++              profile,
++              reason: "Review permissions",
++              baseCommit,
++            },
++          });
++        assert.instanceOf(
++          yield* Effect.flip(delegate("stale", "fast")),
++          Orchestrator.OrchestratorDispatchError,
++        );
++        yield* delegate("one");
++        yield* control("pause", "paused");
++        yield* delegate("one");
++        assert.instanceOf(
++          yield* Effect.flip(delegate("paused")),
++          Orchestrator.OrchestratorDispatchError,
++        );
++        const tasks = (yield* read()).subagents;
++        assert.equal(tasks.length, 1);
++        assert.equal(tasks[0]?.projectAssignment?.baseCommit, baseCommit);
++        assert.equal(tasks[0]?.modelSelection?.options?.[0]?.value, "high");
++        const child = yield* orchestrator.getThreadProjection(tasks[0]!.childThreadId!);
++        assert.deepEqual(child.thread.tags, ["gcode:worker"]);
++        assert.instanceOf(
++          yield* Effect.flip(
++            orchestrator.dispatch({
++              type: "thread.tag.set",
++              commandId: id("escalate"),
++              threadId: child.thread.id,
++              tag: "gcode:architect",
++              tagged: true,
++            }),
++          ),
++          Orchestrator.OrchestratorDispatchError,
++        );
++        yield* control("resume", "paused", false);
++        yield* delegate("two");
++        yield* delegate("three");
++        assert.instanceOf(
++          yield* Effect.flip(delegate("four")),
++          Orchestrator.OrchestratorDispatchError,
++        );
++        assert.equal((yield* read()).subagents.length, 3);
++      }),
++  );
++
+   // regression: one coordinator's busy lock held up every other coordinator's question wake
+   it.effect("wakes an idle coordinator for its task's question while another's lock is busy", () =>
+     Effect.gen(function* () {
+diff --git a/apps/server/src/ws.ts b/apps/server/src/ws.ts
+index 0996a9e9..dfca795a 100644
+--- a/apps/server/src/ws.ts
++++ b/apps/server/src/ws.ts
+@@ -1,3 +1,4 @@
++import { projectArchitectEnabled } from "./orchestration-v2/projectArchitect.ts";
+ import {
+   AcpRegistryOperationError,
+   type AcpRegistryDisableProviderInput,
+@@ -2457,6 +2458,7 @@ export const layerServerConfigWsRpc = (options: {
+             : { managedPolicy: serverSettings.managedPolicy }),
+           shellResumeCompletionMarker: true,
+           shellThreadFamilies: true,
++          ...(projectArchitectEnabled() ? { projectArchitectV1: true } : {}),
+           threadLinkMetadata: true,
+           shellOlderSettled: true,
+           threadResumeCompletionMarker: true,
+diff --git a/apps/web/src/components/AppSidebarLayout.tsx b/apps/web/src/components/AppSidebarLayout.tsx
+index 2ba9a7b4..ea95d3d2 100644
+--- a/apps/web/src/components/AppSidebarLayout.tsx
++++ b/apps/web/src/components/AppSidebarLayout.tsx
+@@ -44,6 +44,7 @@ import { BackgroundThreadAnnouncer } from "./BackgroundThreadAnnouncer";
+ import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
+ import { RecentThreadSwitcher } from "./recentThreads/RecentThreadSwitcher";
+ import ThreadSidebar from "./Sidebar";
++import { ProjectsEntry, ProjectsWorkspace, useProjectsMode } from "./projects/ProjectsWorkspace";
+ import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
+ import { isAppModalPage } from "./sidebar/mainAppLocation";
+ import type { SidebarRouteReveal } from "./sidebar/routeReveal";
+@@ -434,6 +435,8 @@ export function AppSidebarLayout({
+   showSidebar?: boolean;
+ }) {
+   const gt = useGT();
++  const projects = useProjectsMode();
++  const projectView = showSidebar && projects.enabled;
+   const sidebarArea = workspaceAreaProps("sidebar", 0, gt`Threads`);
+   const [sidebarRouteReveal] = useState<SidebarRouteReveal>(() => ({
+     observedKey: null,
+@@ -489,7 +492,7 @@ export function AppSidebarLayout({
+         storageKey="chat_thread_sidebar_open"
+         style={sidebarProviderStyle}
+       >
+-        {showSidebar ? (
++        {showSidebar && !projectView ? (
+           <>
+             <SidebarBrandWidthProbe isElectron={isElectron} onWidthChange={setBrandWidth} />
+             <Sidebar
+@@ -512,14 +515,21 @@ export function AppSidebarLayout({
+               style={windowControlsInsetStyle}
+             >
+               <ThreadSidebar routeReveal={sidebarRouteReveal} />
++              {projects.available && <ProjectsEntry onClick={() => projects.setEnabled(true)} />}
+               <SidebarRail onDoubleClick={resetSidebarWidth} />
+             </Sidebar>
+           </>
+         ) : null}
+-        {children}
++        {projectView ? (
++          <ProjectsWorkspace width={viewportWidth} onClassic={() => projects.setEnabled(false)}>
++            {children}
++          </ProjectsWorkspace>
++        ) : (
++          children
++        )}
+         <BackgroundThreadAnnouncer />
+         <RecentThreadSwitcher />
+-        <SidebarControl showSidebar={showSidebar} />
++        <SidebarControl showSidebar={showSidebar && !projectView} />
+         {isElectron ? <HistorySwipeNavigation /> : null}
+       </SidebarProvider>
+     </PanelAnimationSuppressionProvider>
+diff --git a/apps/web/src/i18n/translations/de.json b/apps/web/src/i18n/translations/de.json
+index 7ad901c9..f4f0cca3 100644
+--- a/apps/web/src/i18n/translations/de.json
++++ b/apps/web/src/i18n/translations/de.json
+@@ -7269,6 +7269,131 @@
+   "02256f26e92f2669": "Hostname des Zertifikats stimmt nicht überein",
+   "2e5bc6ed57b6d15a": "Das Zertifikat ist abgelaufen oder noch nicht gültig",
+   "b876ee71d05a685c": "Zu viele Weiterleitungen",
++  "dd0b132f2f15215a": "Atención",
++  "9596bf8d407d345d": "En curso",
++  "6d7ce3bac62ef04f": "En espera",
++  "5c5c76aa6c5fc53f": "Completados",
++  "987877fbeb426fdb": "Con error",
++  "d5b881600611c55d": "Detenidos",
++  "3f22c91b39a51a83": "Requiere aprobación",
++  "074eadc53a671054": "Requiere respuesta",
++  "eee932c9a97d02c1": "Preparando",
++  "e647d6cf2a834495": "En cola",
++  "63bdc4da2a128dd0": "Completado",
++  "a25b90b1b2f6d722": "Falló",
++  "517bf8adce14b47e": "Detenido",
++  "d70e17c20d14e8a5": "Revertido",
++  "27066710432be85e": "Inactivo",
++  "0924637d349bb359": "Borrador",
++  "78e5beb6e8da628c": "Activo",
++  "40fbb491dd8e1408": "Reemplazado",
++  "8aa7950cb143ce01": "Pendiente",
++  "813be6e0fdd12636": "Lista de tareas",
++  "11925a0b73d94d07": "Permiso para ejecutar comando",
++  "b8aa2f524b761898": "Permiso de lectura",
++  "ebd29f768901ce89": "Permiso de edición",
++  "1233c961fa1cf0af": "Permiso",
++  "b4f9b3dfcd5fac32": "Solicitud MCP",
++  "b58d98fba64bb457": "Pregunta al usuario",
++  "8b62c4cf8c851eb5": "Solicitud",
++  "4dde4b79aa58b300": "Aceptado",
++  "7c26111ec3a87578": "Aceptado por sesión",
++  "370b839b0257a654": "Aceptado siempre",
++  "d516f7e92ae63524": "Rechazado",
++  "8aa38a57703552f5": "Cancelado",
++  "ce128b7728446d99": "Respuesta registrada",
++  "049b2eb8ea2b9ce5": "Respuesta",
++  "48833c594b47f95f": "Punto de control · 1 archivo",
++  "b2475e9fcb9748a9": "Punto de control",
++  "ec38f656c6c3c830": "Hilos del proyecto",
++  "29fed54c3138964a": "Panel de hilos del proyecto",
++  "b9fc61c64ed9b78b": "No se pudieron cargar los hilos",
++  "c4da7d1182030c0b": "Aún no hay hilos",
++  "bac48dc174c86414": "Revisa la conexión con el entorno e inténtalo de nuevo.",
++  "5dc28ef59e2464c8": "Los hilos delegados y subagentes de este objetivo aparecerán aquí.",
++  "85fd31d000194b40": "No se pudo cargar el contexto",
++  "8417ea54f27e1141": "Sin contexto todavía",
++  "2d9077c1e2ffebac": "No se pudo cargar el contexto.",
++  "35884bdc7ca33747": "Cuando el objetivo genere un plan, decisiones o evidencia, aparecerán aquí.",
++  "f1e1dc74eb233c16": "Plan",
++  "183e843db4fdae59": "Decisiones",
++  "192f967847dca986": "Evidencia",
++  "3b95a3a9959a5180": "Puntos de control",
++  "20dddff05e50947b": "Archivos modificados",
++  "b0b84646a0766b17": "Comandos",
++  "2507f68ffc958691": "Plan propuesto",
++  "31bd68e069beb14b": "Volver a hilos",
++  "457c1a26540f3328": "esfuerzo predeterminado",
++  "c61291b905febcc1": "sin confirmar",
++  "0c30ee8498a6c951": "Instrucción",
++  "9555a441bb361070": "Último avance",
++  "24e3354045aa65d9": "Resultado",
++  "58a69e8302e2c1bb": "No se pudieron cargar todos los hilos",
++  "ce6d089c7d584126": "Reintentar",
++  "6ff77ce9579bcdae": "Hilos",
++  "7d4d5862edf4d152": "Contexto",
++  "95c69afea8105cd7": "Cargando hilos…",
++  "b64a522247be2534": "Modelo no reportado",
++  "e0023d2ca46f0b83": "Sin avance registrado",
++  "5a3646eabe4cf4b2": "Cargando contexto…",
++  "48e199d7dd70cf7f": "El arquitecto aún no ha registrado un plan.",
++  "882c597962a4158d": "Aún no hay decisiones registradas.",
++  "051c84de3a6c7528": "Aún no hay pruebas o cambios registrados.",
++  "31c8f79312618d23": "Sin pasos registrados.",
++  "95f0927d5d36fe10": "Asignación y versión",
++  "38d6ec14e6c7350e": "Solicitado ·",
++  "a7058bcafb405bb5": "Reportado ·",
++  "516081e75b19ce2a": "Se ejecuta en",
++  "4f1ef99860bad0a1": "Este hilo aún no tiene avances.",
++  "0bc88051de840cc4": "Archivados",
++  "bba71efcdc294753": "Fijados",
++  "e3c8adfb2397434f": "Recientes",
++  "2297ba01e2853f68": "No se pudo guardar el proyecto. Revisa la conexión y los permisos.",
++  "46425295124837fd": "Alta recibida. Espera a que se sincronice la lista.",
++  "6d96ebbd44041e20": "No se pudo actualizar el proyecto.",
++  "6d282d5f09490483": "Buscar proyectos",
++  "3787a753549e8391": "Desfijar",
++  "3d9bfbb1999a9cd0": "Fijar",
++  "edbe6219a9248655": "Restaurar",
++  "6ac2968a65abdc82": "Archivar",
++  "77228d8df66f1df5": "Cargando…",
++  "eef602f76fc63316": "Sin proyectos archivados",
++  "cccb9bb4ce8aa9b7": "Sin coincidencias",
++  "b321a45dca21ad61": "Crea tu primer objetivo o elige un hilo existente.",
++  "3f53208883aa2d7b": "Ver activos",
++  "91ce09aaa11a98ff": "Exportar movimientos",
++  "55acc059d7c7eacf": "Usar conversación",
++  "d43d45c7c2df8a50": "Crear proyecto",
++  "e58a55f9b6a0e662": "Proyectos",
++  "c3d784dbb942d93d": "Clásico",
++  "c03fb0f6950afc7c": "Nuevo proyecto",
++  "38f5b598c8650856": "Agrega un espacio de trabajo desde el chat clásico con permiso para operar.",
++  "0b7c37756550fc8f": "Espacio de trabajo",
++  "b0bb9b6224561d0f": "Conversación",
++  "5de1115627ddbe3e": "Nueva conversación",
++  "f7d2e89e0dcedb8f": "Nombre",
++  "ac95a5f062e3a872": "Modelo del arquitecto",
++  "37bfa3b9c2a46663": "No hay modelos disponibles.",
++  "2da5006dd91f474e": "Prioridad",
++  "799d1d1b08d13fbb": "Reanudar nuevas tareas",
++  "5c570e9069de49d9": "Pausar nuevas tareas",
++  "e8e23c3288be8852": "Reanudar",
++  "c87a09d313ff5bbd": "Pausar",
++  "721063d96c8246a7": "Detención por confirmar",
++  "34c4f7a1ee3fdf3f": "Detener proyecto",
++  "fa23707348c27b7f": "Vistas del proyecto",
++  "4c32ab54dbed0bd4": "Arquitecto",
++  "c589f77679dab9e9": "Ocultar hilos",
++  "1270dd279126cabe": "Mostrar hilos",
++  "434826c6a9b31c78": "Ancho de hilos",
++  "89db687a25a5fa26": "Rápido",
++  "e87ed95df405d8ff": "Equilibrado",
++  "fc0f87eb9aa01004": "Calidad",
++  "d73d2a3df4cddecc": "No se guardó el cambio.",
++  "fd00bce89df313aa": "Arquitecto",
++  "0d2d2a1bf43432c6": "Elige un proyecto",
++  "546af40d79b06866": "Crea un objetivo o elige una conversación para trabajar con su arquitecto.",
++  "ff8c9f6b27d28cfd": "Volver al chat clásico",
+   "38227f5b6b4c543f": "Diesen Prompt öffnen",
+   "167cf684e9d85641": "Er öffnet sich als Entwurf. Nichts läuft, bevor du auf Senden drückst.",
+   "7c0f0bd5e505a698": "Diesen Thread öffnen",
+diff --git a/apps/web/src/i18n/translations/en.json b/apps/web/src/i18n/translations/en.json
+index d25251dd..2c5bdd30 100644
+--- a/apps/web/src/i18n/translations/en.json
++++ b/apps/web/src/i18n/translations/en.json
+@@ -6569,6 +6569,131 @@
+   "02256f26e92f2669": "Certificate hostname mismatch",
+   "2e5bc6ed57b6d15a": "Certificate is expired or not yet valid",
+   "b876ee71d05a685c": "Too many redirects",
++  "dd0b132f2f15215a": "Atención",
++  "9596bf8d407d345d": "En curso",
++  "6d7ce3bac62ef04f": "En espera",
++  "5c5c76aa6c5fc53f": "Completados",
++  "987877fbeb426fdb": "Con error",
++  "d5b881600611c55d": "Detenidos",
++  "3f22c91b39a51a83": "Requiere aprobación",
++  "074eadc53a671054": "Requiere respuesta",
++  "eee932c9a97d02c1": "Preparando",
++  "e647d6cf2a834495": "En cola",
++  "63bdc4da2a128dd0": "Completado",
++  "a25b90b1b2f6d722": "Falló",
++  "517bf8adce14b47e": "Detenido",
++  "d70e17c20d14e8a5": "Revertido",
++  "27066710432be85e": "Inactivo",
++  "0924637d349bb359": "Borrador",
++  "78e5beb6e8da628c": "Activo",
++  "40fbb491dd8e1408": "Reemplazado",
++  "8aa7950cb143ce01": "Pendiente",
++  "813be6e0fdd12636": "Lista de tareas",
++  "11925a0b73d94d07": "Permiso para ejecutar comando",
++  "b8aa2f524b761898": "Permiso de lectura",
++  "ebd29f768901ce89": "Permiso de edición",
++  "1233c961fa1cf0af": "Permiso",
++  "b4f9b3dfcd5fac32": "Solicitud MCP",
++  "b58d98fba64bb457": "Pregunta al usuario",
++  "8b62c4cf8c851eb5": "Solicitud",
++  "4dde4b79aa58b300": "Aceptado",
++  "7c26111ec3a87578": "Aceptado por sesión",
++  "370b839b0257a654": "Aceptado siempre",
++  "d516f7e92ae63524": "Rechazado",
++  "8aa38a57703552f5": "Cancelado",
++  "ce128b7728446d99": "Respuesta registrada",
++  "049b2eb8ea2b9ce5": "Respuesta",
++  "48833c594b47f95f": "Punto de control · 1 archivo",
++  "b2475e9fcb9748a9": "Punto de control",
++  "ec38f656c6c3c830": "Hilos del proyecto",
++  "29fed54c3138964a": "Panel de hilos del proyecto",
++  "b9fc61c64ed9b78b": "No se pudieron cargar los hilos",
++  "c4da7d1182030c0b": "Aún no hay hilos",
++  "bac48dc174c86414": "Revisa la conexión con el entorno e inténtalo de nuevo.",
++  "5dc28ef59e2464c8": "Los hilos delegados y subagentes de este objetivo aparecerán aquí.",
++  "85fd31d000194b40": "No se pudo cargar el contexto",
++  "8417ea54f27e1141": "Sin contexto todavía",
++  "2d9077c1e2ffebac": "No se pudo cargar el contexto.",
++  "35884bdc7ca33747": "Cuando el objetivo genere un plan, decisiones o evidencia, aparecerán aquí.",
++  "f1e1dc74eb233c16": "Plan",
++  "183e843db4fdae59": "Decisiones",
++  "192f967847dca986": "Evidencia",
++  "3b95a3a9959a5180": "Puntos de control",
++  "20dddff05e50947b": "Archivos modificados",
++  "b0b84646a0766b17": "Comandos",
++  "2507f68ffc958691": "Plan propuesto",
++  "31bd68e069beb14b": "Volver a hilos",
++  "457c1a26540f3328": "esfuerzo predeterminado",
++  "c61291b905febcc1": "sin confirmar",
++  "0c30ee8498a6c951": "Instrucción",
++  "9555a441bb361070": "Último avance",
++  "24e3354045aa65d9": "Resultado",
++  "58a69e8302e2c1bb": "No se pudieron cargar todos los hilos",
++  "ce6d089c7d584126": "Reintentar",
++  "6ff77ce9579bcdae": "Hilos",
++  "7d4d5862edf4d152": "Contexto",
++  "95c69afea8105cd7": "Cargando hilos…",
++  "b64a522247be2534": "Modelo no reportado",
++  "e0023d2ca46f0b83": "Sin avance registrado",
++  "5a3646eabe4cf4b2": "Cargando contexto…",
++  "48e199d7dd70cf7f": "El arquitecto aún no ha registrado un plan.",
++  "882c597962a4158d": "Aún no hay decisiones registradas.",
++  "051c84de3a6c7528": "Aún no hay pruebas o cambios registrados.",
++  "31c8f79312618d23": "Sin pasos registrados.",
++  "95f0927d5d36fe10": "Asignación y versión",
++  "38d6ec14e6c7350e": "Solicitado ·",
++  "a7058bcafb405bb5": "Reportado ·",
++  "516081e75b19ce2a": "Se ejecuta en",
++  "4f1ef99860bad0a1": "Este hilo aún no tiene avances.",
++  "0bc88051de840cc4": "Archivados",
++  "bba71efcdc294753": "Fijados",
++  "e3c8adfb2397434f": "Recientes",
++  "2297ba01e2853f68": "No se pudo guardar el proyecto. Revisa la conexión y los permisos.",
++  "46425295124837fd": "Alta recibida. Espera a que se sincronice la lista.",
++  "6d96ebbd44041e20": "No se pudo actualizar el proyecto.",
++  "6d282d5f09490483": "Buscar proyectos",
++  "3787a753549e8391": "Desfijar",
++  "3d9bfbb1999a9cd0": "Fijar",
++  "edbe6219a9248655": "Restaurar",
++  "6ac2968a65abdc82": "Archivar",
++  "77228d8df66f1df5": "Cargando…",
++  "eef602f76fc63316": "Sin proyectos archivados",
++  "cccb9bb4ce8aa9b7": "Sin coincidencias",
++  "b321a45dca21ad61": "Crea tu primer objetivo o elige un hilo existente.",
++  "3f53208883aa2d7b": "Ver activos",
++  "91ce09aaa11a98ff": "Exportar movimientos",
++  "55acc059d7c7eacf": "Usar conversación",
++  "d43d45c7c2df8a50": "Crear proyecto",
++  "e58a55f9b6a0e662": "Proyectos",
++  "c3d784dbb942d93d": "Clásico",
++  "c03fb0f6950afc7c": "Nuevo proyecto",
++  "38f5b598c8650856": "Agrega un espacio de trabajo desde el chat clásico con permiso para operar.",
++  "0b7c37756550fc8f": "Espacio de trabajo",
++  "b0bb9b6224561d0f": "Conversación",
++  "5de1115627ddbe3e": "Nueva conversación",
++  "f7d2e89e0dcedb8f": "Nombre",
++  "ac95a5f062e3a872": "Modelo del arquitecto",
++  "37bfa3b9c2a46663": "No hay modelos disponibles.",
++  "2da5006dd91f474e": "Prioridad",
++  "799d1d1b08d13fbb": "Reanudar nuevas tareas",
++  "5c570e9069de49d9": "Pausar nuevas tareas",
++  "e8e23c3288be8852": "Reanudar",
++  "c87a09d313ff5bbd": "Pausar",
++  "721063d96c8246a7": "Detención por confirmar",
++  "34c4f7a1ee3fdf3f": "Detener proyecto",
++  "fa23707348c27b7f": "Vistas del proyecto",
++  "4c32ab54dbed0bd4": "Arquitecto",
++  "c589f77679dab9e9": "Ocultar hilos",
++  "1270dd279126cabe": "Mostrar hilos",
++  "434826c6a9b31c78": "Ancho de hilos",
++  "89db687a25a5fa26": "Rápido",
++  "e87ed95df405d8ff": "Equilibrado",
++  "fc0f87eb9aa01004": "Calidad",
++  "d73d2a3df4cddecc": "No se guardó el cambio.",
++  "fd00bce89df313aa": "Arquitecto",
++  "0d2d2a1bf43432c6": "Elige un proyecto",
++  "546af40d79b06866": "Crea un objetivo o elige una conversación para trabajar con su arquitecto.",
++  "ff8c9f6b27d28cfd": "Volver al chat clásico",
+   "38227f5b6b4c543f": "Open this prompt",
+   "167cf684e9d85641": "It opens as a draft. Nothing runs until you press Send.",
+   "7c0f0bd5e505a698": "Open this thread",
+diff --git a/apps/web/src/i18n/translations/es.json b/apps/web/src/i18n/translations/es.json
+index 7ba40884..ee18608d 100644
+--- a/apps/web/src/i18n/translations/es.json
++++ b/apps/web/src/i18n/translations/es.json
+@@ -7077,6 +7077,131 @@
+   "02256f26e92f2669": "El nombre de host del certificado no coincide",
+   "2e5bc6ed57b6d15a": "El certificado caducó o aún no es válido",
+   "b876ee71d05a685c": "Demasiadas redirecciones",
++  "dd0b132f2f15215a": "Atención",
++  "9596bf8d407d345d": "En curso",
++  "6d7ce3bac62ef04f": "En espera",
++  "5c5c76aa6c5fc53f": "Completados",
++  "987877fbeb426fdb": "Con error",
++  "d5b881600611c55d": "Detenidos",
++  "3f22c91b39a51a83": "Requiere aprobación",
++  "074eadc53a671054": "Requiere respuesta",
++  "eee932c9a97d02c1": "Preparando",
++  "e647d6cf2a834495": "En cola",
++  "63bdc4da2a128dd0": "Completado",
++  "a25b90b1b2f6d722": "Falló",
++  "517bf8adce14b47e": "Detenido",
++  "d70e17c20d14e8a5": "Revertido",
++  "27066710432be85e": "Inactivo",
++  "0924637d349bb359": "Borrador",
++  "78e5beb6e8da628c": "Activo",
++  "40fbb491dd8e1408": "Reemplazado",
++  "8aa7950cb143ce01": "Pendiente",
++  "813be6e0fdd12636": "Lista de tareas",
++  "11925a0b73d94d07": "Permiso para ejecutar comando",
++  "b8aa2f524b761898": "Permiso de lectura",
++  "ebd29f768901ce89": "Permiso de edición",
++  "1233c961fa1cf0af": "Permiso",
++  "b4f9b3dfcd5fac32": "Solicitud MCP",
++  "b58d98fba64bb457": "Pregunta al usuario",
++  "8b62c4cf8c851eb5": "Solicitud",
++  "4dde4b79aa58b300": "Aceptado",
++  "7c26111ec3a87578": "Aceptado por sesión",
++  "370b839b0257a654": "Aceptado siempre",
++  "d516f7e92ae63524": "Rechazado",
++  "8aa38a57703552f5": "Cancelado",
++  "ce128b7728446d99": "Respuesta registrada",
++  "049b2eb8ea2b9ce5": "Respuesta",
++  "48833c594b47f95f": "Punto de control · 1 archivo",
++  "b2475e9fcb9748a9": "Punto de control",
++  "ec38f656c6c3c830": "Hilos del proyecto",
++  "29fed54c3138964a": "Panel de hilos del proyecto",
++  "b9fc61c64ed9b78b": "No se pudieron cargar los hilos",
++  "c4da7d1182030c0b": "Aún no hay hilos",
++  "bac48dc174c86414": "Revisa la conexión con el entorno e inténtalo de nuevo.",
++  "5dc28ef59e2464c8": "Los hilos delegados y subagentes de este objetivo aparecerán aquí.",
++  "85fd31d000194b40": "No se pudo cargar el contexto",
++  "8417ea54f27e1141": "Sin contexto todavía",
++  "2d9077c1e2ffebac": "No se pudo cargar el contexto.",
++  "35884bdc7ca33747": "Cuando el objetivo genere un plan, decisiones o evidencia, aparecerán aquí.",
++  "f1e1dc74eb233c16": "Plan",
++  "183e843db4fdae59": "Decisiones",
++  "192f967847dca986": "Evidencia",
++  "3b95a3a9959a5180": "Puntos de control",
++  "20dddff05e50947b": "Archivos modificados",
++  "b0b84646a0766b17": "Comandos",
++  "2507f68ffc958691": "Plan propuesto",
++  "31bd68e069beb14b": "Volver a hilos",
++  "457c1a26540f3328": "esfuerzo predeterminado",
++  "c61291b905febcc1": "sin confirmar",
++  "0c30ee8498a6c951": "Instrucción",
++  "9555a441bb361070": "Último avance",
++  "24e3354045aa65d9": "Resultado",
++  "58a69e8302e2c1bb": "No se pudieron cargar todos los hilos",
++  "ce6d089c7d584126": "Reintentar",
++  "6ff77ce9579bcdae": "Hilos",
++  "7d4d5862edf4d152": "Contexto",
++  "95c69afea8105cd7": "Cargando hilos…",
++  "b64a522247be2534": "Modelo no reportado",
++  "e0023d2ca46f0b83": "Sin avance registrado",
++  "5a3646eabe4cf4b2": "Cargando contexto…",
++  "48e199d7dd70cf7f": "El arquitecto aún no ha registrado un plan.",
++  "882c597962a4158d": "Aún no hay decisiones registradas.",
++  "051c84de3a6c7528": "Aún no hay pruebas o cambios registrados.",
++  "31c8f79312618d23": "Sin pasos registrados.",
++  "95f0927d5d36fe10": "Asignación y versión",
++  "38d6ec14e6c7350e": "Solicitado ·",
++  "a7058bcafb405bb5": "Reportado ·",
++  "516081e75b19ce2a": "Se ejecuta en",
++  "4f1ef99860bad0a1": "Este hilo aún no tiene avances.",
++  "0bc88051de840cc4": "Archivados",
++  "bba71efcdc294753": "Fijados",
++  "e3c8adfb2397434f": "Recientes",
++  "2297ba01e2853f68": "No se pudo guardar el proyecto. Revisa la conexión y los permisos.",
++  "46425295124837fd": "Alta recibida. Espera a que se sincronice la lista.",
++  "6d96ebbd44041e20": "No se pudo actualizar el proyecto.",
++  "6d282d5f09490483": "Buscar proyectos",
++  "3787a753549e8391": "Desfijar",
++  "3d9bfbb1999a9cd0": "Fijar",
++  "edbe6219a9248655": "Restaurar",
++  "6ac2968a65abdc82": "Archivar",
++  "77228d8df66f1df5": "Cargando…",
++  "eef602f76fc63316": "Sin proyectos archivados",
++  "cccb9bb4ce8aa9b7": "Sin coincidencias",
++  "b321a45dca21ad61": "Crea tu primer objetivo o elige un hilo existente.",
++  "3f53208883aa2d7b": "Ver activos",
++  "91ce09aaa11a98ff": "Exportar movimientos",
++  "55acc059d7c7eacf": "Usar conversación",
++  "d43d45c7c2df8a50": "Crear proyecto",
++  "e58a55f9b6a0e662": "Proyectos",
++  "c3d784dbb942d93d": "Clásico",
++  "c03fb0f6950afc7c": "Nuevo proyecto",
++  "38f5b598c8650856": "Agrega un espacio de trabajo desde el chat clásico con permiso para operar.",
++  "0b7c37756550fc8f": "Espacio de trabajo",
++  "b0bb9b6224561d0f": "Conversación",
++  "5de1115627ddbe3e": "Nueva conversación",
++  "f7d2e89e0dcedb8f": "Nombre",
++  "ac95a5f062e3a872": "Modelo del arquitecto",
++  "37bfa3b9c2a46663": "No hay modelos disponibles.",
++  "2da5006dd91f474e": "Prioridad",
++  "799d1d1b08d13fbb": "Reanudar nuevas tareas",
++  "5c570e9069de49d9": "Pausar nuevas tareas",
++  "e8e23c3288be8852": "Reanudar",
++  "c87a09d313ff5bbd": "Pausar",
++  "721063d96c8246a7": "Detención por confirmar",
++  "34c4f7a1ee3fdf3f": "Detener proyecto",
++  "fa23707348c27b7f": "Vistas del proyecto",
++  "4c32ab54dbed0bd4": "Arquitecto",
++  "c589f77679dab9e9": "Ocultar hilos",
++  "1270dd279126cabe": "Mostrar hilos",
++  "434826c6a9b31c78": "Ancho de hilos",
++  "89db687a25a5fa26": "Rápido",
++  "e87ed95df405d8ff": "Equilibrado",
++  "fc0f87eb9aa01004": "Calidad",
++  "d73d2a3df4cddecc": "No se guardó el cambio.",
++  "fd00bce89df313aa": "Arquitecto",
++  "0d2d2a1bf43432c6": "Elige un proyecto",
++  "546af40d79b06866": "Crea un objetivo o elige una conversación para trabajar con su arquitecto.",
++  "ff8c9f6b27d28cfd": "Volver al chat clásico",
+   "38227f5b6b4c543f": "Abrir este prompt",
+   "167cf684e9d85641": "Se abre como borrador. No se ejecuta nada hasta que pulses Enviar.",
+   "7c0f0bd5e505a698": "Abrir este hilo",
+diff --git a/apps/web/src/i18n/translations/fr.json b/apps/web/src/i18n/translations/fr.json
+index 5f2136e8..ab5847b3 100644
+--- a/apps/web/src/i18n/translations/fr.json
++++ b/apps/web/src/i18n/translations/fr.json
+@@ -7118,6 +7118,131 @@
+   "02256f26e92f2669": "Le nom d’hôte du certificat ne correspond pas",
+   "2e5bc6ed57b6d15a": "Le certificat a expiré ou n’est pas encore valide",
+   "b876ee71d05a685c": "Trop de redirections",
++  "dd0b132f2f15215a": "Atención",
++  "9596bf8d407d345d": "En curso",
++  "6d7ce3bac62ef04f": "En espera",
++  "5c5c76aa6c5fc53f": "Completados",
++  "987877fbeb426fdb": "Con error",
++  "d5b881600611c55d": "Detenidos",
++  "3f22c91b39a51a83": "Requiere aprobación",
++  "074eadc53a671054": "Requiere respuesta",
++  "eee932c9a97d02c1": "Preparando",
++  "e647d6cf2a834495": "En cola",
++  "63bdc4da2a128dd0": "Completado",
++  "a25b90b1b2f6d722": "Falló",
++  "517bf8adce14b47e": "Detenido",
++  "d70e17c20d14e8a5": "Revertido",
++  "27066710432be85e": "Inactivo",
++  "0924637d349bb359": "Borrador",
++  "78e5beb6e8da628c": "Activo",
++  "40fbb491dd8e1408": "Reemplazado",
++  "8aa7950cb143ce01": "Pendiente",
++  "813be6e0fdd12636": "Lista de tareas",
++  "11925a0b73d94d07": "Permiso para ejecutar comando",
++  "b8aa2f524b761898": "Permiso de lectura",
++  "ebd29f768901ce89": "Permiso de edición",
++  "1233c961fa1cf0af": "Permiso",
++  "b4f9b3dfcd5fac32": "Solicitud MCP",
++  "b58d98fba64bb457": "Pregunta al usuario",
++  "8b62c4cf8c851eb5": "Solicitud",
++  "4dde4b79aa58b300": "Aceptado",
++  "7c26111ec3a87578": "Aceptado por sesión",
++  "370b839b0257a654": "Aceptado siempre",
++  "d516f7e92ae63524": "Rechazado",
++  "8aa38a57703552f5": "Cancelado",
++  "ce128b7728446d99": "Respuesta registrada",
++  "049b2eb8ea2b9ce5": "Respuesta",
++  "48833c594b47f95f": "Punto de control · 1 archivo",
++  "b2475e9fcb9748a9": "Punto de control",
++  "ec38f656c6c3c830": "Hilos del proyecto",
++  "29fed54c3138964a": "Panel de hilos del proyecto",
++  "b9fc61c64ed9b78b": "No se pudieron cargar los hilos",
++  "c4da7d1182030c0b": "Aún no hay hilos",
++  "bac48dc174c86414": "Revisa la conexión con el entorno e inténtalo de nuevo.",
++  "5dc28ef59e2464c8": "Los hilos delegados y subagentes de este objetivo aparecerán aquí.",
++  "85fd31d000194b40": "No se pudo cargar el contexto",
++  "8417ea54f27e1141": "Sin contexto todavía",
++  "2d9077c1e2ffebac": "No se pudo cargar el contexto.",
++  "35884bdc7ca33747": "Cuando el objetivo genere un plan, decisiones o evidencia, aparecerán aquí.",
++  "f1e1dc74eb233c16": "Plan",
++  "183e843db4fdae59": "Decisiones",
++  "192f967847dca986": "Evidencia",
++  "3b95a3a9959a5180": "Puntos de control",
++  "20dddff05e50947b": "Archivos modificados",
++  "b0b84646a0766b17": "Comandos",
++  "2507f68ffc958691": "Plan propuesto",
++  "31bd68e069beb14b": "Volver a hilos",
++  "457c1a26540f3328": "esfuerzo predeterminado",
++  "c61291b905febcc1": "sin confirmar",
++  "0c30ee8498a6c951": "Instrucción",
++  "9555a441bb361070": "Último avance",
++  "24e3354045aa65d9": "Resultado",
++  "58a69e8302e2c1bb": "No se pudieron cargar todos los hilos",
++  "ce6d089c7d584126": "Reintentar",
++  "6ff77ce9579bcdae": "Hilos",
++  "7d4d5862edf4d152": "Contexto",
++  "95c69afea8105cd7": "Cargando hilos…",
++  "b64a522247be2534": "Modelo no reportado",
++  "e0023d2ca46f0b83": "Sin avance registrado",
++  "5a3646eabe4cf4b2": "Cargando contexto…",
++  "48e199d7dd70cf7f": "El arquitecto aún no ha registrado un plan.",
++  "882c597962a4158d": "Aún no hay decisiones registradas.",
++  "051c84de3a6c7528": "Aún no hay pruebas o cambios registrados.",
++  "31c8f79312618d23": "Sin pasos registrados.",
++  "95f0927d5d36fe10": "Asignación y versión",
++  "38d6ec14e6c7350e": "Solicitado ·",
++  "a7058bcafb405bb5": "Reportado ·",
++  "516081e75b19ce2a": "Se ejecuta en",
++  "4f1ef99860bad0a1": "Este hilo aún no tiene avances.",
++  "0bc88051de840cc4": "Archivados",
++  "bba71efcdc294753": "Fijados",
++  "e3c8adfb2397434f": "Recientes",
++  "2297ba01e2853f68": "No se pudo guardar el proyecto. Revisa la conexión y los permisos.",
++  "46425295124837fd": "Alta recibida. Espera a que se sincronice la lista.",
++  "6d96ebbd44041e20": "No se pudo actualizar el proyecto.",
++  "6d282d5f09490483": "Buscar proyectos",
++  "3787a753549e8391": "Desfijar",
++  "3d9bfbb1999a9cd0": "Fijar",
++  "edbe6219a9248655": "Restaurar",
++  "6ac2968a65abdc82": "Archivar",
++  "77228d8df66f1df5": "Cargando…",
++  "eef602f76fc63316": "Sin proyectos archivados",
++  "cccb9bb4ce8aa9b7": "Sin coincidencias",
++  "b321a45dca21ad61": "Crea tu primer objetivo o elige un hilo existente.",
++  "3f53208883aa2d7b": "Ver activos",
++  "91ce09aaa11a98ff": "Exportar movimientos",
++  "55acc059d7c7eacf": "Usar conversación",
++  "d43d45c7c2df8a50": "Crear proyecto",
++  "e58a55f9b6a0e662": "Proyectos",
++  "c3d784dbb942d93d": "Clásico",
++  "c03fb0f6950afc7c": "Nuevo proyecto",
++  "38f5b598c8650856": "Agrega un espacio de trabajo desde el chat clásico con permiso para operar.",
++  "0b7c37756550fc8f": "Espacio de trabajo",
++  "b0bb9b6224561d0f": "Conversación",
++  "5de1115627ddbe3e": "Nueva conversación",
++  "f7d2e89e0dcedb8f": "Nombre",
++  "ac95a5f062e3a872": "Modelo del arquitecto",
++  "37bfa3b9c2a46663": "No hay modelos disponibles.",
++  "2da5006dd91f474e": "Prioridad",
++  "799d1d1b08d13fbb": "Reanudar nuevas tareas",
++  "5c570e9069de49d9": "Pausar nuevas tareas",
++  "e8e23c3288be8852": "Reanudar",
++  "c87a09d313ff5bbd": "Pausar",
++  "721063d96c8246a7": "Detención por confirmar",
++  "34c4f7a1ee3fdf3f": "Detener proyecto",
++  "fa23707348c27b7f": "Vistas del proyecto",
++  "4c32ab54dbed0bd4": "Arquitecto",
++  "c589f77679dab9e9": "Ocultar hilos",
++  "1270dd279126cabe": "Mostrar hilos",
++  "434826c6a9b31c78": "Ancho de hilos",
++  "89db687a25a5fa26": "Rápido",
++  "e87ed95df405d8ff": "Equilibrado",
++  "fc0f87eb9aa01004": "Calidad",
++  "d73d2a3df4cddecc": "No se guardó el cambio.",
++  "fd00bce89df313aa": "Arquitecto",
++  "0d2d2a1bf43432c6": "Elige un proyecto",
++  "546af40d79b06866": "Crea un objetivo o elige una conversación para trabajar con su arquitecto.",
++  "ff8c9f6b27d28cfd": "Volver al chat clásico",
+   "38227f5b6b4c543f": "Ouvrir ce prompt",
+   "167cf684e9d85641": "Il s’ouvre en brouillon. Rien ne s’exécute tant que vous n’appuyez pas sur Envoyer.",
+   "7c0f0bd5e505a698": "Ouvrir ce fil",
+diff --git a/apps/web/src/i18n/translations/ja.json b/apps/web/src/i18n/translations/ja.json
+index 47ddfa97..6f0f1333 100644
+--- a/apps/web/src/i18n/translations/ja.json
++++ b/apps/web/src/i18n/translations/ja.json
+@@ -7147,6 +7147,131 @@
+   "02256f26e92f2669": "証明書のホスト名が一致しません",
+   "2e5bc6ed57b6d15a": "証明書の有効期限が切れているか、まだ有効ではありません",
+   "b876ee71d05a685c": "リダイレクトが多すぎます",
++  "dd0b132f2f15215a": "Atención",
++  "9596bf8d407d345d": "En curso",
++  "6d7ce3bac62ef04f": "En espera",
++  "5c5c76aa6c5fc53f": "Completados",
++  "987877fbeb426fdb": "Con error",
++  "d5b881600611c55d": "Detenidos",
++  "3f22c91b39a51a83": "Requiere aprobación",
++  "074eadc53a671054": "Requiere respuesta",
++  "eee932c9a97d02c1": "Preparando",
++  "e647d6cf2a834495": "En cola",
++  "63bdc4da2a128dd0": "Completado",
++  "a25b90b1b2f6d722": "Falló",
++  "517bf8adce14b47e": "Detenido",
++  "d70e17c20d14e8a5": "Revertido",
++  "27066710432be85e": "Inactivo",
++  "0924637d349bb359": "Borrador",
++  "78e5beb6e8da628c": "Activo",
++  "40fbb491dd8e1408": "Reemplazado",
++  "8aa7950cb143ce01": "Pendiente",
++  "813be6e0fdd12636": "Lista de tareas",
++  "11925a0b73d94d07": "Permiso para ejecutar comando",
++  "b8aa2f524b761898": "Permiso de lectura",
++  "ebd29f768901ce89": "Permiso de edición",
++  "1233c961fa1cf0af": "Permiso",
++  "b4f9b3dfcd5fac32": "Solicitud MCP",
++  "b58d98fba64bb457": "Pregunta al usuario",
++  "8b62c4cf8c851eb5": "Solicitud",
++  "4dde4b79aa58b300": "Aceptado",
++  "7c26111ec3a87578": "Aceptado por sesión",
++  "370b839b0257a654": "Aceptado siempre",
++  "d516f7e92ae63524": "Rechazado",
++  "8aa38a57703552f5": "Cancelado",
++  "ce128b7728446d99": "Respuesta registrada",
++  "049b2eb8ea2b9ce5": "Respuesta",
++  "48833c594b47f95f": "Punto de control · 1 archivo",
++  "b2475e9fcb9748a9": "Punto de control",
++  "ec38f656c6c3c830": "Hilos del proyecto",
++  "29fed54c3138964a": "Panel de hilos del proyecto",
++  "b9fc61c64ed9b78b": "No se pudieron cargar los hilos",
++  "c4da7d1182030c0b": "Aún no hay hilos",
++  "bac48dc174c86414": "Revisa la conexión con el entorno e inténtalo de nuevo.",
++  "5dc28ef59e2464c8": "Los hilos delegados y subagentes de este objetivo aparecerán aquí.",
++  "85fd31d000194b40": "No se pudo cargar el contexto",
++  "8417ea54f27e1141": "Sin contexto todavía",
++  "2d9077c1e2ffebac": "No se pudo cargar el contexto.",
++  "35884bdc7ca33747": "Cuando el objetivo genere un plan, decisiones o evidencia, aparecerán aquí.",
++  "f1e1dc74eb233c16": "Plan",
++  "183e843db4fdae59": "Decisiones",
++  "192f967847dca986": "Evidencia",
++  "3b95a3a9959a5180": "Puntos de control",
++  "20dddff05e50947b": "Archivos modificados",
++  "b0b84646a0766b17": "Comandos",
++  "2507f68ffc958691": "Plan propuesto",
++  "31bd68e069beb14b": "Volver a hilos",
++  "457c1a26540f3328": "esfuerzo predeterminado",
++  "c61291b905febcc1": "sin confirmar",
++  "0c30ee8498a6c951": "Instrucción",
++  "9555a441bb361070": "Último avance",
++  "24e3354045aa65d9": "Resultado",
++  "58a69e8302e2c1bb": "No se pudieron cargar todos los hilos",
++  "ce6d089c7d584126": "Reintentar",
++  "6ff77ce9579bcdae": "Hilos",
++  "7d4d5862edf4d152": "Contexto",
++  "95c69afea8105cd7": "Cargando hilos…",
++  "b64a522247be2534": "Modelo no reportado",
++  "e0023d2ca46f0b83": "Sin avance registrado",
++  "5a3646eabe4cf4b2": "Cargando contexto…",
++  "48e199d7dd70cf7f": "El arquitecto aún no ha registrado un plan.",
++  "882c597962a4158d": "Aún no hay decisiones registradas.",
++  "051c84de3a6c7528": "Aún no hay pruebas o cambios registrados.",
++  "31c8f79312618d23": "Sin pasos registrados.",
++  "95f0927d5d36fe10": "Asignación y versión",
++  "38d6ec14e6c7350e": "Solicitado ·",
++  "a7058bcafb405bb5": "Reportado ·",
++  "516081e75b19ce2a": "Se ejecuta en",
++  "4f1ef99860bad0a1": "Este hilo aún no tiene avances.",
++  "0bc88051de840cc4": "Archivados",
++  "bba71efcdc294753": "Fijados",
++  "e3c8adfb2397434f": "Recientes",
++  "2297ba01e2853f68": "No se pudo guardar el proyecto. Revisa la conexión y los permisos.",
++  "46425295124837fd": "Alta recibida. Espera a que se sincronice la lista.",
++  "6d96ebbd44041e20": "No se pudo actualizar el proyecto.",
++  "6d282d5f09490483": "Buscar proyectos",
++  "3787a753549e8391": "Desfijar",
++  "3d9bfbb1999a9cd0": "Fijar",
++  "edbe6219a9248655": "Restaurar",
++  "6ac2968a65abdc82": "Archivar",
++  "77228d8df66f1df5": "Cargando…",
++  "eef602f76fc63316": "Sin proyectos archivados",
++  "cccb9bb4ce8aa9b7": "Sin coincidencias",
++  "b321a45dca21ad61": "Crea tu primer objetivo o elige un hilo existente.",
++  "3f53208883aa2d7b": "Ver activos",
++  "91ce09aaa11a98ff": "Exportar movimientos",
++  "55acc059d7c7eacf": "Usar conversación",
++  "d43d45c7c2df8a50": "Crear proyecto",
++  "e58a55f9b6a0e662": "Proyectos",
++  "c3d784dbb942d93d": "Clásico",
++  "c03fb0f6950afc7c": "Nuevo proyecto",
++  "38f5b598c8650856": "Agrega un espacio de trabajo desde el chat clásico con permiso para operar.",
++  "0b7c37756550fc8f": "Espacio de trabajo",
++  "b0bb9b6224561d0f": "Conversación",
++  "5de1115627ddbe3e": "Nueva conversación",
++  "f7d2e89e0dcedb8f": "Nombre",
++  "ac95a5f062e3a872": "Modelo del arquitecto",
++  "37bfa3b9c2a46663": "No hay modelos disponibles.",
++  "2da5006dd91f474e": "Prioridad",
++  "799d1d1b08d13fbb": "Reanudar nuevas tareas",
++  "5c570e9069de49d9": "Pausar nuevas tareas",
++  "e8e23c3288be8852": "Reanudar",
++  "c87a09d313ff5bbd": "Pausar",
++  "721063d96c8246a7": "Detención por confirmar",
++  "34c4f7a1ee3fdf3f": "Detener proyecto",
++  "fa23707348c27b7f": "Vistas del proyecto",
++  "4c32ab54dbed0bd4": "Arquitecto",
++  "c589f77679dab9e9": "Ocultar hilos",
++  "1270dd279126cabe": "Mostrar hilos",
++  "434826c6a9b31c78": "Ancho de hilos",
++  "89db687a25a5fa26": "Rápido",
++  "e87ed95df405d8ff": "Equilibrado",
++  "fc0f87eb9aa01004": "Calidad",
++  "d73d2a3df4cddecc": "No se guardó el cambio.",
++  "fd00bce89df313aa": "Arquitecto",
++  "0d2d2a1bf43432c6": "Elige un proyecto",
++  "546af40d79b06866": "Crea un objetivo o elige una conversación para trabajar con su arquitecto.",
++  "ff8c9f6b27d28cfd": "Volver al chat clásico",
+   "38227f5b6b4c543f": "このプロンプトを開く",
+   "167cf684e9d85641": "下書きとして開きます。[送信] を押すまで何も実行されません。",
+   "7c0f0bd5e505a698": "このスレッドを開く",
+diff --git a/apps/web/src/i18n/translations/ko.json b/apps/web/src/i18n/translations/ko.json
+index 99f70945..230e47db 100644
+--- a/apps/web/src/i18n/translations/ko.json
++++ b/apps/web/src/i18n/translations/ko.json
+@@ -6368,6 +6368,131 @@
+   "02256f26e92f2669": "인증서 호스트 이름이 일치하지 않습니다",
+   "2e5bc6ed57b6d15a": "인증서가 만료되었거나 아직 유효하지 않습니다",
+   "b876ee71d05a685c": "리디렉션이 너무 많습니다",
++  "dd0b132f2f15215a": "Atención",
++  "9596bf8d407d345d": "En curso",
++  "6d7ce3bac62ef04f": "En espera",
++  "5c5c76aa6c5fc53f": "Completados",
++  "987877fbeb426fdb": "Con error",
++  "d5b881600611c55d": "Detenidos",
++  "3f22c91b39a51a83": "Requiere aprobación",
++  "074eadc53a671054": "Requiere respuesta",
++  "eee932c9a97d02c1": "Preparando",
++  "e647d6cf2a834495": "En cola",
++  "63bdc4da2a128dd0": "Completado",
++  "a25b90b1b2f6d722": "Falló",
++  "517bf8adce14b47e": "Detenido",
++  "d70e17c20d14e8a5": "Revertido",
++  "27066710432be85e": "Inactivo",
++  "0924637d349bb359": "Borrador",
++  "78e5beb6e8da628c": "Activo",
++  "40fbb491dd8e1408": "Reemplazado",
++  "8aa7950cb143ce01": "Pendiente",
++  "813be6e0fdd12636": "Lista de tareas",
++  "11925a0b73d94d07": "Permiso para ejecutar comando",
++  "b8aa2f524b761898": "Permiso de lectura",
++  "ebd29f768901ce89": "Permiso de edición",
++  "1233c961fa1cf0af": "Permiso",
++  "b4f9b3dfcd5fac32": "Solicitud MCP",
++  "b58d98fba64bb457": "Pregunta al usuario",
++  "8b62c4cf8c851eb5": "Solicitud",
++  "4dde4b79aa58b300": "Aceptado",
++  "7c26111ec3a87578": "Aceptado por sesión",
++  "370b839b0257a654": "Aceptado siempre",
++  "d516f7e92ae63524": "Rechazado",
++  "8aa38a57703552f5": "Cancelado",
++  "ce128b7728446d99": "Respuesta registrada",
++  "049b2eb8ea2b9ce5": "Respuesta",
++  "48833c594b47f95f": "Punto de control · 1 archivo",
++  "b2475e9fcb9748a9": "Punto de control",
++  "ec38f656c6c3c830": "Hilos del proyecto",
++  "29fed54c3138964a": "Panel de hilos del proyecto",
++  "b9fc61c64ed9b78b": "No se pudieron cargar los hilos",
++  "c4da7d1182030c0b": "Aún no hay hilos",
++  "bac48dc174c86414": "Revisa la conexión con el entorno e inténtalo de nuevo.",
++  "5dc28ef59e2464c8": "Los hilos delegados y subagentes de este objetivo aparecerán aquí.",
++  "85fd31d000194b40": "No se pudo cargar el contexto",
++  "8417ea54f27e1141": "Sin contexto todavía",
++  "2d9077c1e2ffebac": "No se pudo cargar el contexto.",
++  "35884bdc7ca33747": "Cuando el objetivo genere un plan, decisiones o evidencia, aparecerán aquí.",
++  "f1e1dc74eb233c16": "Plan",
++  "183e843db4fdae59": "Decisiones",
++  "192f967847dca986": "Evidencia",
++  "3b95a3a9959a5180": "Puntos de control",
++  "20dddff05e50947b": "Archivos modificados",
++  "b0b84646a0766b17": "Comandos",
++  "2507f68ffc958691": "Plan propuesto",
++  "31bd68e069beb14b": "Volver a hilos",
++  "457c1a26540f3328": "esfuerzo predeterminado",
++  "c61291b905febcc1": "sin confirmar",
++  "0c30ee8498a6c951": "Instrucción",
++  "9555a441bb361070": "Último avance",
++  "24e3354045aa65d9": "Resultado",
++  "58a69e8302e2c1bb": "No se pudieron cargar todos los hilos",
++  "ce6d089c7d584126": "Reintentar",
++  "6ff77ce9579bcdae": "Hilos",
++  "7d4d5862edf4d152": "Contexto",
++  "95c69afea8105cd7": "Cargando hilos…",
++  "b64a522247be2534": "Modelo no reportado",
++  "e0023d2ca46f0b83": "Sin avance registrado",
++  "5a3646eabe4cf4b2": "Cargando contexto…",
++  "48e199d7dd70cf7f": "El arquitecto aún no ha registrado un plan.",
++  "882c597962a4158d": "Aún no hay decisiones registradas.",
++  "051c84de3a6c7528": "Aún no hay pruebas o cambios registrados.",
++  "31c8f79312618d23": "Sin pasos registrados.",
++  "95f0927d5d36fe10": "Asignación y versión",
++  "38d6ec14e6c7350e": "Solicitado ·",
++  "a7058bcafb405bb5": "Reportado ·",
++  "516081e75b19ce2a": "Se ejecuta en",
++  "4f1ef99860bad0a1": "Este hilo aún no tiene avances.",
++  "0bc88051de840cc4": "Archivados",
++  "bba71efcdc294753": "Fijados",
++  "e3c8adfb2397434f": "Recientes",
++  "2297ba01e2853f68": "No se pudo guardar el proyecto. Revisa la conexión y los permisos.",
++  "46425295124837fd": "Alta recibida. Espera a que se sincronice la lista.",
++  "6d96ebbd44041e20": "No se pudo actualizar el proyecto.",
++  "6d282d5f09490483": "Buscar proyectos",
++  "3787a753549e8391": "Desfijar",
++  "3d9bfbb1999a9cd0": "Fijar",
++  "edbe6219a9248655": "Restaurar",
++  "6ac2968a65abdc82": "Archivar",
++  "77228d8df66f1df5": "Cargando…",
++  "eef602f76fc63316": "Sin proyectos archivados",
++  "cccb9bb4ce8aa9b7": "Sin coincidencias",
++  "b321a45dca21ad61": "Crea tu primer objetivo o elige un hilo existente.",
++  "3f53208883aa2d7b": "Ver activos",
++  "91ce09aaa11a98ff": "Exportar movimientos",
++  "55acc059d7c7eacf": "Usar conversación",
++  "d43d45c7c2df8a50": "Crear proyecto",
++  "e58a55f9b6a0e662": "Proyectos",
++  "c3d784dbb942d93d": "Clásico",
++  "c03fb0f6950afc7c": "Nuevo proyecto",
++  "38f5b598c8650856": "Agrega un espacio de trabajo desde el chat clásico con permiso para operar.",
++  "0b7c37756550fc8f": "Espacio de trabajo",
++  "b0bb9b6224561d0f": "Conversación",
++  "5de1115627ddbe3e": "Nueva conversación",
++  "f7d2e89e0dcedb8f": "Nombre",
++  "ac95a5f062e3a872": "Modelo del arquitecto",
++  "37bfa3b9c2a46663": "No hay modelos disponibles.",
++  "2da5006dd91f474e": "Prioridad",
++  "799d1d1b08d13fbb": "Reanudar nuevas tareas",
++  "5c570e9069de49d9": "Pausar nuevas tareas",
++  "e8e23c3288be8852": "Reanudar",
++  "c87a09d313ff5bbd": "Pausar",
++  "721063d96c8246a7": "Detención por confirmar",
++  "34c4f7a1ee3fdf3f": "Detener proyecto",
++  "fa23707348c27b7f": "Vistas del proyecto",
++  "4c32ab54dbed0bd4": "Arquitecto",
++  "c589f77679dab9e9": "Ocultar hilos",
++  "1270dd279126cabe": "Mostrar hilos",
++  "434826c6a9b31c78": "Ancho de hilos",
++  "89db687a25a5fa26": "Rápido",
++  "e87ed95df405d8ff": "Equilibrado",
++  "fc0f87eb9aa01004": "Calidad",
++  "d73d2a3df4cddecc": "No se guardó el cambio.",
++  "fd00bce89df313aa": "Arquitecto",
++  "0d2d2a1bf43432c6": "Elige un proyecto",
++  "546af40d79b06866": "Crea un objetivo o elige una conversación para trabajar con su arquitecto.",
++  "ff8c9f6b27d28cfd": "Volver al chat clásico",
+   "38227f5b6b4c543f": "이 프롬프트 열기",
+   "167cf684e9d85641": "초안으로 열립니다. 보내기를 누를 때까지 아무것도 실행되지 않습니다.",
+   "7c0f0bd5e505a698": "이 스레드 열기",
+diff --git a/apps/web/src/i18n/translations/pl.json b/apps/web/src/i18n/translations/pl.json
+index 80931a66..520ddd54 100644
+--- a/apps/web/src/i18n/translations/pl.json
++++ b/apps/web/src/i18n/translations/pl.json
+@@ -7639,6 +7639,131 @@
+   "02256f26e92f2669": "Niezgodność nazwy hosta certyfikatu",
+   "2e5bc6ed57b6d15a": "Certyfikat wygasł lub nie jest jeszcze ważny",
+   "b876ee71d05a685c": "Zbyt dużo przekierowań",
++  "dd0b132f2f15215a": "Atención",
++  "9596bf8d407d345d": "En curso",
++  "6d7ce3bac62ef04f": "En espera",
++  "5c5c76aa6c5fc53f": "Completados",
++  "987877fbeb426fdb": "Con error",
++  "d5b881600611c55d": "Detenidos",
++  "3f22c91b39a51a83": "Requiere aprobación",
++  "074eadc53a671054": "Requiere respuesta",
++  "eee932c9a97d02c1": "Preparando",
++  "e647d6cf2a834495": "En cola",
++  "63bdc4da2a128dd0": "Completado",
++  "a25b90b1b2f6d722": "Falló",
++  "517bf8adce14b47e": "Detenido",
++  "d70e17c20d14e8a5": "Revertido",
++  "27066710432be85e": "Inactivo",
++  "0924637d349bb359": "Borrador",
++  "78e5beb6e8da628c": "Activo",
++  "40fbb491dd8e1408": "Reemplazado",
++  "8aa7950cb143ce01": "Pendiente",
++  "813be6e0fdd12636": "Lista de tareas",
++  "11925a0b73d94d07": "Permiso para ejecutar comando",
++  "b8aa2f524b761898": "Permiso de lectura",
++  "ebd29f768901ce89": "Permiso de edición",
++  "1233c961fa1cf0af": "Permiso",
++  "b4f9b3dfcd5fac32": "Solicitud MCP",
++  "b58d98fba64bb457": "Pregunta al usuario",
++  "8b62c4cf8c851eb5": "Solicitud",
++  "4dde4b79aa58b300": "Aceptado",
++  "7c26111ec3a87578": "Aceptado por sesión",
++  "370b839b0257a654": "Aceptado siempre",
++  "d516f7e92ae63524": "Rechazado",
++  "8aa38a57703552f5": "Cancelado",
++  "ce128b7728446d99": "Respuesta registrada",
++  "049b2eb8ea2b9ce5": "Respuesta",
++  "48833c594b47f95f": "Punto de control · 1 archivo",
++  "b2475e9fcb9748a9": "Punto de control",
++  "ec38f656c6c3c830": "Hilos del proyecto",
++  "29fed54c3138964a": "Panel de hilos del proyecto",
++  "b9fc61c64ed9b78b": "No se pudieron cargar los hilos",
++  "c4da7d1182030c0b": "Aún no hay hilos",
++  "bac48dc174c86414": "Revisa la conexión con el entorno e inténtalo de nuevo.",
++  "5dc28ef59e2464c8": "Los hilos delegados y subagentes de este objetivo aparecerán aquí.",
++  "85fd31d000194b40": "No se pudo cargar el contexto",
++  "8417ea54f27e1141": "Sin contexto todavía",
++  "2d9077c1e2ffebac": "No se pudo cargar el contexto.",
++  "35884bdc7ca33747": "Cuando el objetivo genere un plan, decisiones o evidencia, aparecerán aquí.",
++  "f1e1dc74eb233c16": "Plan",
++  "183e843db4fdae59": "Decisiones",
++  "192f967847dca986": "Evidencia",
++  "3b95a3a9959a5180": "Puntos de control",
++  "20dddff05e50947b": "Archivos modificados",
++  "b0b84646a0766b17": "Comandos",
++  "2507f68ffc958691": "Plan propuesto",
++  "31bd68e069beb14b": "Volver a hilos",
++  "457c1a26540f3328": "esfuerzo predeterminado",
++  "c61291b905febcc1": "sin confirmar",
++  "0c30ee8498a6c951": "Instrucción",
++  "9555a441bb361070": "Último avance",
++  "24e3354045aa65d9": "Resultado",
++  "58a69e8302e2c1bb": "No se pudieron cargar todos los hilos",
++  "ce6d089c7d584126": "Reintentar",
++  "6ff77ce9579bcdae": "Hilos",
++  "7d4d5862edf4d152": "Contexto",
++  "95c69afea8105cd7": "Cargando hilos…",
++  "b64a522247be2534": "Modelo no reportado",
++  "e0023d2ca46f0b83": "Sin avance registrado",
++  "5a3646eabe4cf4b2": "Cargando contexto…",
++  "48e199d7dd70cf7f": "El arquitecto aún no ha registrado un plan.",
++  "882c597962a4158d": "Aún no hay decisiones registradas.",
++  "051c84de3a6c7528": "Aún no hay pruebas o cambios registrados.",
++  "31c8f79312618d23": "Sin pasos registrados.",
++  "95f0927d5d36fe10": "Asignación y versión",
++  "38d6ec14e6c7350e": "Solicitado ·",
++  "a7058bcafb405bb5": "Reportado ·",
++  "516081e75b19ce2a": "Se ejecuta en",
++  "4f1ef99860bad0a1": "Este hilo aún no tiene avances.",
++  "0bc88051de840cc4": "Archivados",
++  "bba71efcdc294753": "Fijados",
++  "e3c8adfb2397434f": "Recientes",
++  "2297ba01e2853f68": "No se pudo guardar el proyecto. Revisa la conexión y los permisos.",
++  "46425295124837fd": "Alta recibida. Espera a que se sincronice la lista.",
++  "6d96ebbd44041e20": "No se pudo actualizar el proyecto.",
++  "6d282d5f09490483": "Buscar proyectos",
++  "3787a753549e8391": "Desfijar",
++  "3d9bfbb1999a9cd0": "Fijar",
++  "edbe6219a9248655": "Restaurar",
++  "6ac2968a65abdc82": "Archivar",
++  "77228d8df66f1df5": "Cargando…",
++  "eef602f76fc63316": "Sin proyectos archivados",
++  "cccb9bb4ce8aa9b7": "Sin coincidencias",
++  "b321a45dca21ad61": "Crea tu primer objetivo o elige un hilo existente.",
++  "3f53208883aa2d7b": "Ver activos",
++  "91ce09aaa11a98ff": "Exportar movimientos",
++  "55acc059d7c7eacf": "Usar conversación",
++  "d43d45c7c2df8a50": "Crear proyecto",
++  "e58a55f9b6a0e662": "Proyectos",
++  "c3d784dbb942d93d": "Clásico",
++  "c03fb0f6950afc7c": "Nuevo proyecto",
++  "38f5b598c8650856": "Agrega un espacio de trabajo desde el chat clásico con permiso para operar.",
++  "0b7c37756550fc8f": "Espacio de trabajo",
++  "b0bb9b6224561d0f": "Conversación",
++  "5de1115627ddbe3e": "Nueva conversación",
++  "f7d2e89e0dcedb8f": "Nombre",
++  "ac95a5f062e3a872": "Modelo del arquitecto",
++  "37bfa3b9c2a46663": "No hay modelos disponibles.",
++  "2da5006dd91f474e": "Prioridad",
++  "799d1d1b08d13fbb": "Reanudar nuevas tareas",
++  "5c570e9069de49d9": "Pausar nuevas tareas",
++  "e8e23c3288be8852": "Reanudar",
++  "c87a09d313ff5bbd": "Pausar",
++  "721063d96c8246a7": "Detención por confirmar",
++  "34c4f7a1ee3fdf3f": "Detener proyecto",
++  "fa23707348c27b7f": "Vistas del proyecto",
++  "4c32ab54dbed0bd4": "Arquitecto",
++  "c589f77679dab9e9": "Ocultar hilos",
++  "1270dd279126cabe": "Mostrar hilos",
++  "434826c6a9b31c78": "Ancho de hilos",
++  "89db687a25a5fa26": "Rápido",
++  "e87ed95df405d8ff": "Equilibrado",
++  "fc0f87eb9aa01004": "Calidad",
++  "d73d2a3df4cddecc": "No se guardó el cambio.",
++  "fd00bce89df313aa": "Arquitecto",
++  "0d2d2a1bf43432c6": "Elige un proyecto",
++  "546af40d79b06866": "Crea un objetivo o elige una conversación para trabajar con su arquitecto.",
++  "ff8c9f6b27d28cfd": "Volver al chat clásico",
+   "38227f5b6b4c543f": "Otwórz ten prompt",
+   "167cf684e9d85641": "Otwiera się jako wersja robocza. Nic nie zostanie uruchomione, dopóki nie naciśniesz Wyślij.",
+   "7c0f0bd5e505a698": "Otwórz ten wątek",
+diff --git a/apps/web/src/i18n/translations/pt-BR.json b/apps/web/src/i18n/translations/pt-BR.json
+index 5e9a7fe2..bce50acd 100644
+--- a/apps/web/src/i18n/translations/pt-BR.json
++++ b/apps/web/src/i18n/translations/pt-BR.json
+@@ -7037,6 +7037,131 @@
+   "02256f26e92f2669": "O nome do host não corresponde ao certificado",
+   "2e5bc6ed57b6d15a": "O certificado expirou ou ainda não é válido",
+   "b876ee71d05a685c": "Redirecionamentos demais",
++  "dd0b132f2f15215a": "Atención",
++  "9596bf8d407d345d": "En curso",
++  "6d7ce3bac62ef04f": "En espera",
++  "5c5c76aa6c5fc53f": "Completados",
++  "987877fbeb426fdb": "Con error",
++  "d5b881600611c55d": "Detenidos",
++  "3f22c91b39a51a83": "Requiere aprobación",
++  "074eadc53a671054": "Requiere respuesta",
++  "eee932c9a97d02c1": "Preparando",
++  "e647d6cf2a834495": "En cola",
++  "63bdc4da2a128dd0": "Completado",
++  "a25b90b1b2f6d722": "Falló",
++  "517bf8adce14b47e": "Detenido",
++  "d70e17c20d14e8a5": "Revertido",
++  "27066710432be85e": "Inactivo",
++  "0924637d349bb359": "Borrador",
++  "78e5beb6e8da628c": "Activo",
++  "40fbb491dd8e1408": "Reemplazado",
++  "8aa7950cb143ce01": "Pendiente",
++  "813be6e0fdd12636": "Lista de tareas",
++  "11925a0b73d94d07": "Permiso para ejecutar comando",
++  "b8aa2f524b761898": "Permiso de lectura",
++  "ebd29f768901ce89": "Permiso de edición",
++  "1233c961fa1cf0af": "Permiso",
++  "b4f9b3dfcd5fac32": "Solicitud MCP",
++  "b58d98fba64bb457": "Pregunta al usuario",
++  "8b62c4cf8c851eb5": "Solicitud",
++  "4dde4b79aa58b300": "Aceptado",
++  "7c26111ec3a87578": "Aceptado por sesión",
++  "370b839b0257a654": "Aceptado siempre",
++  "d516f7e92ae63524": "Rechazado",
++  "8aa38a57703552f5": "Cancelado",
++  "ce128b7728446d99": "Respuesta registrada",
++  "049b2eb8ea2b9ce5": "Respuesta",
++  "48833c594b47f95f": "Punto de control · 1 archivo",
++  "b2475e9fcb9748a9": "Punto de control",
++  "ec38f656c6c3c830": "Hilos del proyecto",
++  "29fed54c3138964a": "Panel de hilos del proyecto",
++  "b9fc61c64ed9b78b": "No se pudieron cargar los hilos",
++  "c4da7d1182030c0b": "Aún no hay hilos",
++  "bac48dc174c86414": "Revisa la conexión con el entorno e inténtalo de nuevo.",
++  "5dc28ef59e2464c8": "Los hilos delegados y subagentes de este objetivo aparecerán aquí.",
++  "85fd31d000194b40": "No se pudo cargar el contexto",
++  "8417ea54f27e1141": "Sin contexto todavía",
++  "2d9077c1e2ffebac": "No se pudo cargar el contexto.",
++  "35884bdc7ca33747": "Cuando el objetivo genere un plan, decisiones o evidencia, aparecerán aquí.",
++  "f1e1dc74eb233c16": "Plan",
++  "183e843db4fdae59": "Decisiones",
++  "192f967847dca986": "Evidencia",
++  "3b95a3a9959a5180": "Puntos de control",
++  "20dddff05e50947b": "Archivos modificados",
++  "b0b84646a0766b17": "Comandos",
++  "2507f68ffc958691": "Plan propuesto",
++  "31bd68e069beb14b": "Volver a hilos",
++  "457c1a26540f3328": "esfuerzo predeterminado",
++  "c61291b905febcc1": "sin confirmar",
++  "0c30ee8498a6c951": "Instrucción",
++  "9555a441bb361070": "Último avance",
++  "24e3354045aa65d9": "Resultado",
++  "58a69e8302e2c1bb": "No se pudieron cargar todos los hilos",
++  "ce6d089c7d584126": "Reintentar",
++  "6ff77ce9579bcdae": "Hilos",
++  "7d4d5862edf4d152": "Contexto",
++  "95c69afea8105cd7": "Cargando hilos…",
++  "b64a522247be2534": "Modelo no reportado",
++  "e0023d2ca46f0b83": "Sin avance registrado",
++  "5a3646eabe4cf4b2": "Cargando contexto…",
++  "48e199d7dd70cf7f": "El arquitecto aún no ha registrado un plan.",
++  "882c597962a4158d": "Aún no hay decisiones registradas.",
++  "051c84de3a6c7528": "Aún no hay pruebas o cambios registrados.",
++  "31c8f79312618d23": "Sin pasos registrados.",
++  "95f0927d5d36fe10": "Asignación y versión",
++  "38d6ec14e6c7350e": "Solicitado ·",
++  "a7058bcafb405bb5": "Reportado ·",
++  "516081e75b19ce2a": "Se ejecuta en",
++  "4f1ef99860bad0a1": "Este hilo aún no tiene avances.",
++  "0bc88051de840cc4": "Archivados",
++  "bba71efcdc294753": "Fijados",
++  "e3c8adfb2397434f": "Recientes",
++  "2297ba01e2853f68": "No se pudo guardar el proyecto. Revisa la conexión y los permisos.",
++  "46425295124837fd": "Alta recibida. Espera a que se sincronice la lista.",
++  "6d96ebbd44041e20": "No se pudo actualizar el proyecto.",
++  "6d282d5f09490483": "Buscar proyectos",
++  "3787a753549e8391": "Desfijar",
++  "3d9bfbb1999a9cd0": "Fijar",
++  "edbe6219a9248655": "Restaurar",
++  "6ac2968a65abdc82": "Archivar",
++  "77228d8df66f1df5": "Cargando…",
++  "eef602f76fc63316": "Sin proyectos archivados",
++  "cccb9bb4ce8aa9b7": "Sin coincidencias",
++  "b321a45dca21ad61": "Crea tu primer objetivo o elige un hilo existente.",
++  "3f53208883aa2d7b": "Ver activos",
++  "91ce09aaa11a98ff": "Exportar movimientos",
++  "55acc059d7c7eacf": "Usar conversación",
++  "d43d45c7c2df8a50": "Crear proyecto",
++  "e58a55f9b6a0e662": "Proyectos",
++  "c3d784dbb942d93d": "Clásico",
++  "c03fb0f6950afc7c": "Nuevo proyecto",
++  "38f5b598c8650856": "Agrega un espacio de trabajo desde el chat clásico con permiso para operar.",
++  "0b7c37756550fc8f": "Espacio de trabajo",
++  "b0bb9b6224561d0f": "Conversación",
++  "5de1115627ddbe3e": "Nueva conversación",
++  "f7d2e89e0dcedb8f": "Nombre",
++  "ac95a5f062e3a872": "Modelo del arquitecto",
++  "37bfa3b9c2a46663": "No hay modelos disponibles.",
++  "2da5006dd91f474e": "Prioridad",
++  "799d1d1b08d13fbb": "Reanudar nuevas tareas",
++  "5c570e9069de49d9": "Pausar nuevas tareas",
++  "e8e23c3288be8852": "Reanudar",
++  "c87a09d313ff5bbd": "Pausar",
++  "721063d96c8246a7": "Detención por confirmar",
++  "34c4f7a1ee3fdf3f": "Detener proyecto",
++  "fa23707348c27b7f": "Vistas del proyecto",
++  "4c32ab54dbed0bd4": "Arquitecto",
++  "c589f77679dab9e9": "Ocultar hilos",
++  "1270dd279126cabe": "Mostrar hilos",
++  "434826c6a9b31c78": "Ancho de hilos",
++  "89db687a25a5fa26": "Rápido",
++  "e87ed95df405d8ff": "Equilibrado",
++  "fc0f87eb9aa01004": "Calidad",
++  "d73d2a3df4cddecc": "No se guardó el cambio.",
++  "fd00bce89df313aa": "Arquitecto",
++  "0d2d2a1bf43432c6": "Elige un proyecto",
++  "546af40d79b06866": "Crea un objetivo o elige una conversación para trabajar con su arquitecto.",
++  "ff8c9f6b27d28cfd": "Volver al chat clásico",
+   "38227f5b6b4c543f": "Abrir este prompt",
+   "167cf684e9d85641": "Ele abre como rascunho. Nada roda até você pressionar Enviar.",
+   "7c0f0bd5e505a698": "Abrir esta thread",
+diff --git a/apps/web/src/i18n/translations/ru.json b/apps/web/src/i18n/translations/ru.json
+index ead24dd3..139950d7 100644
+--- a/apps/web/src/i18n/translations/ru.json
++++ b/apps/web/src/i18n/translations/ru.json
+@@ -7529,6 +7529,131 @@
+   "02256f26e92f2669": "Имя хоста не совпадает с сертификатом",
+   "2e5bc6ed57b6d15a": "Сертификат истёк или ещё не действителен",
+   "b876ee71d05a685c": "Слишком много перенаправлений",
++  "dd0b132f2f15215a": "Atención",
++  "9596bf8d407d345d": "En curso",
++  "6d7ce3bac62ef04f": "En espera",
++  "5c5c76aa6c5fc53f": "Completados",
++  "987877fbeb426fdb": "Con error",
++  "d5b881600611c55d": "Detenidos",
++  "3f22c91b39a51a83": "Requiere aprobación",
++  "074eadc53a671054": "Requiere respuesta",
++  "eee932c9a97d02c1": "Preparando",
++  "e647d6cf2a834495": "En cola",
++  "63bdc4da2a128dd0": "Completado",
++  "a25b90b1b2f6d722": "Falló",
++  "517bf8adce14b47e": "Detenido",
++  "d70e17c20d14e8a5": "Revertido",
++  "27066710432be85e": "Inactivo",
++  "0924637d349bb359": "Borrador",
++  "78e5beb6e8da628c": "Activo",
++  "40fbb491dd8e1408": "Reemplazado",
++  "8aa7950cb143ce01": "Pendiente",
++  "813be6e0fdd12636": "Lista de tareas",
++  "11925a0b73d94d07": "Permiso para ejecutar comando",
++  "b8aa2f524b761898": "Permiso de lectura",
++  "ebd29f768901ce89": "Permiso de edición",
++  "1233c961fa1cf0af": "Permiso",
++  "b4f9b3dfcd5fac32": "Solicitud MCP",
++  "b58d98fba64bb457": "Pregunta al usuario",
++  "8b62c4cf8c851eb5": "Solicitud",
++  "4dde4b79aa58b300": "Aceptado",
++  "7c26111ec3a87578": "Aceptado por sesión",
++  "370b839b0257a654": "Aceptado siempre",
++  "d516f7e92ae63524": "Rechazado",
++  "8aa38a57703552f5": "Cancelado",
++  "ce128b7728446d99": "Respuesta registrada",
++  "049b2eb8ea2b9ce5": "Respuesta",
++  "48833c594b47f95f": "Punto de control · 1 archivo",
++  "b2475e9fcb9748a9": "Punto de control",
++  "ec38f656c6c3c830": "Hilos del proyecto",
++  "29fed54c3138964a": "Panel de hilos del proyecto",
++  "b9fc61c64ed9b78b": "No se pudieron cargar los hilos",
++  "c4da7d1182030c0b": "Aún no hay hilos",
++  "bac48dc174c86414": "Revisa la conexión con el entorno e inténtalo de nuevo.",
++  "5dc28ef59e2464c8": "Los hilos delegados y subagentes de este objetivo aparecerán aquí.",
++  "85fd31d000194b40": "No se pudo cargar el contexto",
++  "8417ea54f27e1141": "Sin contexto todavía",
++  "2d9077c1e2ffebac": "No se pudo cargar el contexto.",
++  "35884bdc7ca33747": "Cuando el objetivo genere un plan, decisiones o evidencia, aparecerán aquí.",
++  "f1e1dc74eb233c16": "Plan",
++  "183e843db4fdae59": "Decisiones",
++  "192f967847dca986": "Evidencia",
++  "3b95a3a9959a5180": "Puntos de control",
++  "20dddff05e50947b": "Archivos modificados",
++  "b0b84646a0766b17": "Comandos",
++  "2507f68ffc958691": "Plan propuesto",
++  "31bd68e069beb14b": "Volver a hilos",
++  "457c1a26540f3328": "esfuerzo predeterminado",
++  "c61291b905febcc1": "sin confirmar",
++  "0c30ee8498a6c951": "Instrucción",
++  "9555a441bb361070": "Último avance",
++  "24e3354045aa65d9": "Resultado",
++  "58a69e8302e2c1bb": "No se pudieron cargar todos los hilos",
++  "ce6d089c7d584126": "Reintentar",
++  "6ff77ce9579bcdae": "Hilos",
++  "7d4d5862edf4d152": "Contexto",
++  "95c69afea8105cd7": "Cargando hilos…",
++  "b64a522247be2534": "Modelo no reportado",
++  "e0023d2ca46f0b83": "Sin avance registrado",
++  "5a3646eabe4cf4b2": "Cargando contexto…",
++  "48e199d7dd70cf7f": "El arquitecto aún no ha registrado un plan.",
++  "882c597962a4158d": "Aún no hay decisiones registradas.",
++  "051c84de3a6c7528": "Aún no hay pruebas o cambios registrados.",
++  "31c8f79312618d23": "Sin pasos registrados.",
++  "95f0927d5d36fe10": "Asignación y versión",
++  "38d6ec14e6c7350e": "Solicitado ·",
++  "a7058bcafb405bb5": "Reportado ·",
++  "516081e75b19ce2a": "Se ejecuta en",
++  "4f1ef99860bad0a1": "Este hilo aún no tiene avances.",
++  "0bc88051de840cc4": "Archivados",
++  "bba71efcdc294753": "Fijados",
++  "e3c8adfb2397434f": "Recientes",
++  "2297ba01e2853f68": "No se pudo guardar el proyecto. Revisa la conexión y los permisos.",
++  "46425295124837fd": "Alta recibida. Espera a que se sincronice la lista.",
++  "6d96ebbd44041e20": "No se pudo actualizar el proyecto.",
++  "6d282d5f09490483": "Buscar proyectos",
++  "3787a753549e8391": "Desfijar",
++  "3d9bfbb1999a9cd0": "Fijar",
++  "edbe6219a9248655": "Restaurar",
++  "6ac2968a65abdc82": "Archivar",
++  "77228d8df66f1df5": "Cargando…",
++  "eef602f76fc63316": "Sin proyectos archivados",
++  "cccb9bb4ce8aa9b7": "Sin coincidencias",
++  "b321a45dca21ad61": "Crea tu primer objetivo o elige un hilo existente.",
++  "3f53208883aa2d7b": "Ver activos",
++  "91ce09aaa11a98ff": "Exportar movimientos",
++  "55acc059d7c7eacf": "Usar conversación",
++  "d43d45c7c2df8a50": "Crear proyecto",
++  "e58a55f9b6a0e662": "Proyectos",
++  "c3d784dbb942d93d": "Clásico",
++  "c03fb0f6950afc7c": "Nuevo proyecto",
++  "38f5b598c8650856": "Agrega un espacio de trabajo desde el chat clásico con permiso para operar.",
++  "0b7c37756550fc8f": "Espacio de trabajo",
++  "b0bb9b6224561d0f": "Conversación",
++  "5de1115627ddbe3e": "Nueva conversación",
++  "f7d2e89e0dcedb8f": "Nombre",
++  "ac95a5f062e3a872": "Modelo del arquitecto",
++  "37bfa3b9c2a46663": "No hay modelos disponibles.",
++  "2da5006dd91f474e": "Prioridad",
++  "799d1d1b08d13fbb": "Reanudar nuevas tareas",
++  "5c570e9069de49d9": "Pausar nuevas tareas",
++  "e8e23c3288be8852": "Reanudar",
++  "c87a09d313ff5bbd": "Pausar",
++  "721063d96c8246a7": "Detención por confirmar",
++  "34c4f7a1ee3fdf3f": "Detener proyecto",
++  "fa23707348c27b7f": "Vistas del proyecto",
++  "4c32ab54dbed0bd4": "Arquitecto",
++  "c589f77679dab9e9": "Ocultar hilos",
++  "1270dd279126cabe": "Mostrar hilos",
++  "434826c6a9b31c78": "Ancho de hilos",
++  "89db687a25a5fa26": "Rápido",
++  "e87ed95df405d8ff": "Equilibrado",
++  "fc0f87eb9aa01004": "Calidad",
++  "d73d2a3df4cddecc": "No se guardó el cambio.",
++  "fd00bce89df313aa": "Arquitecto",
++  "0d2d2a1bf43432c6": "Elige un proyecto",
++  "546af40d79b06866": "Crea un objetivo o elige una conversación para trabajar con su arquitecto.",
++  "ff8c9f6b27d28cfd": "Volver al chat clásico",
+   "38227f5b6b4c543f": "Открыть этот промпт",
+   "167cf684e9d85641": "Он откроется как черновик. Ничего не запустится, пока вы не нажмёте «Отправить».",
+   "7c0f0bd5e505a698": "Открыть этот тред",
+diff --git a/apps/web/src/i18n/translations/sv.json b/apps/web/src/i18n/translations/sv.json
+index 567a6dec..74b8c861 100644
+--- a/apps/web/src/i18n/translations/sv.json
++++ b/apps/web/src/i18n/translations/sv.json
+@@ -6832,6 +6832,131 @@
+   "02256f26e92f2669": "Certifikatets värdnamn matchar inte",
+   "2e5bc6ed57b6d15a": "Certifikatet har gått ut eller är inte giltigt än",
+   "b876ee71d05a685c": "För många omdirigeringar",
++  "dd0b132f2f15215a": "Atención",
++  "9596bf8d407d345d": "En curso",
++  "6d7ce3bac62ef04f": "En espera",
++  "5c5c76aa6c5fc53f": "Completados",
++  "987877fbeb426fdb": "Con error",
++  "d5b881600611c55d": "Detenidos",
++  "3f22c91b39a51a83": "Requiere aprobación",
++  "074eadc53a671054": "Requiere respuesta",
++  "eee932c9a97d02c1": "Preparando",
++  "e647d6cf2a834495": "En cola",
++  "63bdc4da2a128dd0": "Completado",
++  "a25b90b1b2f6d722": "Falló",
++  "517bf8adce14b47e": "Detenido",
++  "d70e17c20d14e8a5": "Revertido",
++  "27066710432be85e": "Inactivo",
++  "0924637d349bb359": "Borrador",
++  "78e5beb6e8da628c": "Activo",
++  "40fbb491dd8e1408": "Reemplazado",
++  "8aa7950cb143ce01": "Pendiente",
++  "813be6e0fdd12636": "Lista de tareas",
++  "11925a0b73d94d07": "Permiso para ejecutar comando",
++  "b8aa2f524b761898": "Permiso de lectura",
++  "ebd29f768901ce89": "Permiso de edición",
++  "1233c961fa1cf0af": "Permiso",
++  "b4f9b3dfcd5fac32": "Solicitud MCP",
++  "b58d98fba64bb457": "Pregunta al usuario",
++  "8b62c4cf8c851eb5": "Solicitud",
++  "4dde4b79aa58b300": "Aceptado",
++  "7c26111ec3a87578": "Aceptado por sesión",
++  "370b839b0257a654": "Aceptado siempre",
++  "d516f7e92ae63524": "Rechazado",
++  "8aa38a57703552f5": "Cancelado",
++  "ce128b7728446d99": "Respuesta registrada",
++  "049b2eb8ea2b9ce5": "Respuesta",
++  "48833c594b47f95f": "Punto de control · 1 archivo",
++  "b2475e9fcb9748a9": "Punto de control",
++  "ec38f656c6c3c830": "Hilos del proyecto",
++  "29fed54c3138964a": "Panel de hilos del proyecto",
++  "b9fc61c64ed9b78b": "No se pudieron cargar los hilos",
++  "c4da7d1182030c0b": "Aún no hay hilos",
++  "bac48dc174c86414": "Revisa la conexión con el entorno e inténtalo de nuevo.",
++  "5dc28ef59e2464c8": "Los hilos delegados y subagentes de este objetivo aparecerán aquí.",
++  "85fd31d000194b40": "No se pudo cargar el contexto",
++  "8417ea54f27e1141": "Sin contexto todavía",
++  "2d9077c1e2ffebac": "No se pudo cargar el contexto.",
++  "35884bdc7ca33747": "Cuando el objetivo genere un plan, decisiones o evidencia, aparecerán aquí.",
++  "f1e1dc74eb233c16": "Plan",
++  "183e843db4fdae59": "Decisiones",
++  "192f967847dca986": "Evidencia",
++  "3b95a3a9959a5180": "Puntos de control",
++  "20dddff05e50947b": "Archivos modificados",
++  "b0b84646a0766b17": "Comandos",
++  "2507f68ffc958691": "Plan propuesto",
++  "31bd68e069beb14b": "Volver a hilos",
++  "457c1a26540f3328": "esfuerzo predeterminado",
++  "c61291b905febcc1": "sin confirmar",
++  "0c30ee8498a6c951": "Instrucción",
++  "9555a441bb361070": "Último avance",
++  "24e3354045aa65d9": "Resultado",
++  "58a69e8302e2c1bb": "No se pudieron cargar todos los hilos",
++  "ce6d089c7d584126": "Reintentar",
++  "6ff77ce9579bcdae": "Hilos",
++  "7d4d5862edf4d152": "Contexto",
++  "95c69afea8105cd7": "Cargando hilos…",
++  "b64a522247be2534": "Modelo no reportado",
++  "e0023d2ca46f0b83": "Sin avance registrado",
++  "5a3646eabe4cf4b2": "Cargando contexto…",
++  "48e199d7dd70cf7f": "El arquitecto aún no ha registrado un plan.",
++  "882c597962a4158d": "Aún no hay decisiones registradas.",
++  "051c84de3a6c7528": "Aún no hay pruebas o cambios registrados.",
++  "31c8f79312618d23": "Sin pasos registrados.",
++  "95f0927d5d36fe10": "Asignación y versión",
++  "38d6ec14e6c7350e": "Solicitado ·",
++  "a7058bcafb405bb5": "Reportado ·",
++  "516081e75b19ce2a": "Se ejecuta en",
++  "4f1ef99860bad0a1": "Este hilo aún no tiene avances.",
++  "0bc88051de840cc4": "Archivados",
++  "bba71efcdc294753": "Fijados",
++  "e3c8adfb2397434f": "Recientes",
++  "2297ba01e2853f68": "No se pudo guardar el proyecto. Revisa la conexión y los permisos.",
++  "46425295124837fd": "Alta recibida. Espera a que se sincronice la lista.",
++  "6d96ebbd44041e20": "No se pudo actualizar el proyecto.",
++  "6d282d5f09490483": "Buscar proyectos",
++  "3787a753549e8391": "Desfijar",
++  "3d9bfbb1999a9cd0": "Fijar",
++  "edbe6219a9248655": "Restaurar",
++  "6ac2968a65abdc82": "Archivar",
++  "77228d8df66f1df5": "Cargando…",
++  "eef602f76fc63316": "Sin proyectos archivados",
++  "cccb9bb4ce8aa9b7": "Sin coincidencias",
++  "b321a45dca21ad61": "Crea tu primer objetivo o elige un hilo existente.",
++  "3f53208883aa2d7b": "Ver activos",
++  "91ce09aaa11a98ff": "Exportar movimientos",
++  "55acc059d7c7eacf": "Usar conversación",
++  "d43d45c7c2df8a50": "Crear proyecto",
++  "e58a55f9b6a0e662": "Proyectos",
++  "c3d784dbb942d93d": "Clásico",
++  "c03fb0f6950afc7c": "Nuevo proyecto",
++  "38f5b598c8650856": "Agrega un espacio de trabajo desde el chat clásico con permiso para operar.",
++  "0b7c37756550fc8f": "Espacio de trabajo",
++  "b0bb9b6224561d0f": "Conversación",
++  "5de1115627ddbe3e": "Nueva conversación",
++  "f7d2e89e0dcedb8f": "Nombre",
++  "ac95a5f062e3a872": "Modelo del arquitecto",
++  "37bfa3b9c2a46663": "No hay modelos disponibles.",
++  "2da5006dd91f474e": "Prioridad",
++  "799d1d1b08d13fbb": "Reanudar nuevas tareas",
++  "5c570e9069de49d9": "Pausar nuevas tareas",
++  "e8e23c3288be8852": "Reanudar",
++  "c87a09d313ff5bbd": "Pausar",
++  "721063d96c8246a7": "Detención por confirmar",
++  "34c4f7a1ee3fdf3f": "Detener proyecto",
++  "fa23707348c27b7f": "Vistas del proyecto",
++  "4c32ab54dbed0bd4": "Arquitecto",
++  "c589f77679dab9e9": "Ocultar hilos",
++  "1270dd279126cabe": "Mostrar hilos",
++  "434826c6a9b31c78": "Ancho de hilos",
++  "89db687a25a5fa26": "Rápido",
++  "e87ed95df405d8ff": "Equilibrado",
++  "fc0f87eb9aa01004": "Calidad",
++  "d73d2a3df4cddecc": "No se guardó el cambio.",
++  "fd00bce89df313aa": "Arquitecto",
++  "0d2d2a1bf43432c6": "Elige un proyecto",
++  "546af40d79b06866": "Crea un objetivo o elige una conversación para trabajar con su arquitecto.",
++  "ff8c9f6b27d28cfd": "Volver al chat clásico",
+   "38227f5b6b4c543f": "Öppna den här prompten",
+   "167cf684e9d85641": "Den öppnas som ett utkast. Ingenting körs förrän du trycker på Skicka.",
+   "7c0f0bd5e505a698": "Öppna den här tråden",
+diff --git a/apps/web/src/i18n/translations/zh.json b/apps/web/src/i18n/translations/zh.json
+index 49e2ffd2..17df6bd0 100644
+--- a/apps/web/src/i18n/translations/zh.json
++++ b/apps/web/src/i18n/translations/zh.json
+@@ -6161,6 +6161,131 @@
+   "02256f26e92f2669": "证书主机名不匹配",
+   "2e5bc6ed57b6d15a": "证书已过期或尚未生效",
+   "b876ee71d05a685c": "重定向次数过多",
++  "dd0b132f2f15215a": "Atención",
++  "9596bf8d407d345d": "En curso",
++  "6d7ce3bac62ef04f": "En espera",
++  "5c5c76aa6c5fc53f": "Completados",
++  "987877fbeb426fdb": "Con error",
++  "d5b881600611c55d": "Detenidos",
++  "3f22c91b39a51a83": "Requiere aprobación",
++  "074eadc53a671054": "Requiere respuesta",
++  "eee932c9a97d02c1": "Preparando",
++  "e647d6cf2a834495": "En cola",
++  "63bdc4da2a128dd0": "Completado",
++  "a25b90b1b2f6d722": "Falló",
++  "517bf8adce14b47e": "Detenido",
++  "d70e17c20d14e8a5": "Revertido",
++  "27066710432be85e": "Inactivo",
++  "0924637d349bb359": "Borrador",
++  "78e5beb6e8da628c": "Activo",
++  "40fbb491dd8e1408": "Reemplazado",
++  "8aa7950cb143ce01": "Pendiente",
++  "813be6e0fdd12636": "Lista de tareas",
++  "11925a0b73d94d07": "Permiso para ejecutar comando",
++  "b8aa2f524b761898": "Permiso de lectura",
++  "ebd29f768901ce89": "Permiso de edición",
++  "1233c961fa1cf0af": "Permiso",
++  "b4f9b3dfcd5fac32": "Solicitud MCP",
++  "b58d98fba64bb457": "Pregunta al usuario",
++  "8b62c4cf8c851eb5": "Solicitud",
++  "4dde4b79aa58b300": "Aceptado",
++  "7c26111ec3a87578": "Aceptado por sesión",
++  "370b839b0257a654": "Aceptado siempre",
++  "d516f7e92ae63524": "Rechazado",
++  "8aa38a57703552f5": "Cancelado",
++  "ce128b7728446d99": "Respuesta registrada",
++  "049b2eb8ea2b9ce5": "Respuesta",
++  "48833c594b47f95f": "Punto de control · 1 archivo",
++  "b2475e9fcb9748a9": "Punto de control",
++  "ec38f656c6c3c830": "Hilos del proyecto",
++  "29fed54c3138964a": "Panel de hilos del proyecto",
++  "b9fc61c64ed9b78b": "No se pudieron cargar los hilos",
++  "c4da7d1182030c0b": "Aún no hay hilos",
++  "bac48dc174c86414": "Revisa la conexión con el entorno e inténtalo de nuevo.",
++  "5dc28ef59e2464c8": "Los hilos delegados y subagentes de este objetivo aparecerán aquí.",
++  "85fd31d000194b40": "No se pudo cargar el contexto",
++  "8417ea54f27e1141": "Sin contexto todavía",
++  "2d9077c1e2ffebac": "No se pudo cargar el contexto.",
++  "35884bdc7ca33747": "Cuando el objetivo genere un plan, decisiones o evidencia, aparecerán aquí.",
++  "f1e1dc74eb233c16": "Plan",
++  "183e843db4fdae59": "Decisiones",
++  "192f967847dca986": "Evidencia",
++  "3b95a3a9959a5180": "Puntos de control",
++  "20dddff05e50947b": "Archivos modificados",
++  "b0b84646a0766b17": "Comandos",
++  "2507f68ffc958691": "Plan propuesto",
++  "31bd68e069beb14b": "Volver a hilos",
++  "457c1a26540f3328": "esfuerzo predeterminado",
++  "c61291b905febcc1": "sin confirmar",
++  "0c30ee8498a6c951": "Instrucción",
++  "9555a441bb361070": "Último avance",
++  "24e3354045aa65d9": "Resultado",
++  "58a69e8302e2c1bb": "No se pudieron cargar todos los hilos",
++  "ce6d089c7d584126": "Reintentar",
++  "6ff77ce9579bcdae": "Hilos",
++  "7d4d5862edf4d152": "Contexto",
++  "95c69afea8105cd7": "Cargando hilos…",
++  "b64a522247be2534": "Modelo no reportado",
++  "e0023d2ca46f0b83": "Sin avance registrado",
++  "5a3646eabe4cf4b2": "Cargando contexto…",
++  "48e199d7dd70cf7f": "El arquitecto aún no ha registrado un plan.",
++  "882c597962a4158d": "Aún no hay decisiones registradas.",
++  "051c84de3a6c7528": "Aún no hay pruebas o cambios registrados.",
++  "31c8f79312618d23": "Sin pasos registrados.",
++  "95f0927d5d36fe10": "Asignación y versión",
++  "38d6ec14e6c7350e": "Solicitado ·",
++  "a7058bcafb405bb5": "Reportado ·",
++  "516081e75b19ce2a": "Se ejecuta en",
++  "4f1ef99860bad0a1": "Este hilo aún no tiene avances.",
++  "0bc88051de840cc4": "Archivados",
++  "bba71efcdc294753": "Fijados",
++  "e3c8adfb2397434f": "Recientes",
++  "2297ba01e2853f68": "No se pudo guardar el proyecto. Revisa la conexión y los permisos.",
++  "46425295124837fd": "Alta recibida. Espera a que se sincronice la lista.",
++  "6d96ebbd44041e20": "No se pudo actualizar el proyecto.",
++  "6d282d5f09490483": "Buscar proyectos",
++  "3787a753549e8391": "Desfijar",
++  "3d9bfbb1999a9cd0": "Fijar",
++  "edbe6219a9248655": "Restaurar",
++  "6ac2968a65abdc82": "Archivar",
++  "77228d8df66f1df5": "Cargando…",
++  "eef602f76fc63316": "Sin proyectos archivados",
++  "cccb9bb4ce8aa9b7": "Sin coincidencias",
++  "b321a45dca21ad61": "Crea tu primer objetivo o elige un hilo existente.",
++  "3f53208883aa2d7b": "Ver activos",
++  "91ce09aaa11a98ff": "Exportar movimientos",
++  "55acc059d7c7eacf": "Usar conversación",
++  "d43d45c7c2df8a50": "Crear proyecto",
++  "e58a55f9b6a0e662": "Proyectos",
++  "c3d784dbb942d93d": "Clásico",
++  "c03fb0f6950afc7c": "Nuevo proyecto",
++  "38f5b598c8650856": "Agrega un espacio de trabajo desde el chat clásico con permiso para operar.",
++  "0b7c37756550fc8f": "Espacio de trabajo",
++  "b0bb9b6224561d0f": "Conversación",
++  "5de1115627ddbe3e": "Nueva conversación",
++  "f7d2e89e0dcedb8f": "Nombre",
++  "ac95a5f062e3a872": "Modelo del arquitecto",
++  "37bfa3b9c2a46663": "No hay modelos disponibles.",
++  "2da5006dd91f474e": "Prioridad",
++  "799d1d1b08d13fbb": "Reanudar nuevas tareas",
++  "5c570e9069de49d9": "Pausar nuevas tareas",
++  "e8e23c3288be8852": "Reanudar",
++  "c87a09d313ff5bbd": "Pausar",
++  "721063d96c8246a7": "Detención por confirmar",
++  "34c4f7a1ee3fdf3f": "Detener proyecto",
++  "fa23707348c27b7f": "Vistas del proyecto",
++  "4c32ab54dbed0bd4": "Arquitecto",
++  "c589f77679dab9e9": "Ocultar hilos",
++  "1270dd279126cabe": "Mostrar hilos",
++  "434826c6a9b31c78": "Ancho de hilos",
++  "89db687a25a5fa26": "Rápido",
++  "e87ed95df405d8ff": "Equilibrado",
++  "fc0f87eb9aa01004": "Calidad",
++  "d73d2a3df4cddecc": "No se guardó el cambio.",
++  "fd00bce89df313aa": "Arquitecto",
++  "0d2d2a1bf43432c6": "Elige un proyecto",
++  "546af40d79b06866": "Crea un objetivo o elige una conversación para trabajar con su arquitecto.",
++  "ff8c9f6b27d28cfd": "Volver al chat clásico",
+   "38227f5b6b4c543f": "打开此提示词",
+   "167cf684e9d85641": "它会以草稿形式打开。在你点击“发送”之前不会运行任何内容。",
+   "7c0f0bd5e505a698": "打开此会话",
+diff --git a/packages/contracts/src/orchestrationV2.ts b/packages/contracts/src/orchestrationV2.ts
+index 58bcb906..206337cd 100644
+--- a/packages/contracts/src/orchestrationV2.ts
++++ b/packages/contracts/src/orchestrationV2.ts
+@@ -1190,7 +1190,15 @@ export const OrchestrationV2RemoteTaskChild = Schema.Struct({
+ });
+ export type OrchestrationV2RemoteTaskChild = typeof OrchestrationV2RemoteTaskChild.Type;
+
++const ProjectAssignment = Schema.Struct({
++  profile: Schema.Literals(["fast", "balanced", "quality"]),
++  requested: ModelSelection,
++  reason: TrimmedNonEmptyString,
++  baseCommit: TrimmedNonEmptyString,
++});
++
+ export const OrchestrationV2Subagent = Schema.Struct({
++  projectAssignment: Schema.optional(ProjectAssignment),
+   id: NodeId,
+   threadId: ThreadId,
+   runId: Schema.NullOr(RunId),
+@@ -3655,6 +3663,7 @@ export const OrchestrationV2Command = Schema.Union([
+   }),
+   Schema.Struct({
+     type: Schema.Literal("thread.create"),
++    projectArchitect: Schema.optional(Schema.Literal(true)),
+     ...OrchestrationV2CreationFields,
+     commandId: CommandId,
+     threadId: ThreadId,
+@@ -4166,6 +4175,7 @@ export const OrchestrationV2Command = Schema.Union([
+   }),
+   Schema.Struct({
+     type: Schema.Literal("delegated_task.request"),
++    projectAssignment: Schema.optional(ProjectAssignment),
+     ...OrchestrationV2CreationFields,
+     commandId: CommandId,
+     parentThreadId: ThreadId,
+diff --git a/packages/contracts/src/server.ts b/packages/contracts/src/server.ts
+index 8eb995ea..74a4441d 100644
+--- a/packages/contracts/src/server.ts
++++ b/packages/contracts/src/server.ts
+@@ -1231,6 +1231,7 @@ export const ServerConfig = Schema.Struct({
+    * `getThreadFamily` and `getWorktreeThreadIds` serve the rows it leaves out.
+    */
+   shellThreadFamilies: Schema.optionalKey(Schema.Boolean),
++  projectArchitectV1: Schema.optionalKey(Schema.Boolean),
+   threadLinkMetadata: Schema.optionalKey(Schema.Boolean),
+   /**
+    * The shell can leave older settled threads out of snapshots (`omitOlderSettled`), and

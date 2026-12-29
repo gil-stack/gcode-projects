@@ -370,15 +370,20 @@ index 98d084b2..57d9eb03 100644
          if (
            parentRun === undefined ||
 diff --git a/apps/server/src/orchestration-v2/Orchestrator.ts b/apps/server/src/orchestration-v2/Orchestrator.ts
-index 4ac545d8..8d3082a8 100644
+index 4ac545d8..f7428957 100644
 --- a/apps/server/src/orchestration-v2/Orchestrator.ts
 +++ b/apps/server/src/orchestration-v2/Orchestrator.ts
-@@ -1,3 +1,4 @@
-+import { architectProfile, isArchitect, projectArchitectEnabled } from "./projectArchitect.ts";
+@@ -1,3 +1,9 @@
++import {
++  architectProfile,
++  isArchitect,
++  isDirectThreadRequest,
++  projectArchitectEnabled,
++} from "./projectArchitect.ts";
  import { graphemeSegmenter } from "@t3tools/shared/graphemes";
 
  import {
-@@ -5068,7 +5069,21 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
+@@ -5068,7 +5074,21 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
        (yield* serverSettings.getSettings.pipe(Effect.orDie)).threadGroupsEnabled
          ? command.group
          : undefined;
@@ -400,7 +405,7 @@ index 4ac545d8..8d3082a8 100644
        createdBy: command.createdBy,
        creationSource: command.creationSource,
        id: command.threadId,
-@@ -5536,6 +5551,24 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
+@@ -5536,6 +5556,24 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
          cause: `Thread ${command.threadId} is settled or archived and cannot watch pull requests.`,
        });
      }
@@ -425,7 +430,7 @@ index 4ac545d8..8d3082a8 100644
      // Child tasks report to their parent, which owns PR monitoring; child watches would cause unrelated wakes.
      if (
        command.type === "thread.pull-request.watch" &&
-@@ -6379,7 +6412,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
+@@ -6379,7 +6417,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                  updatedAt: now,
                };
          case "thread.tag.set": {
@@ -437,7 +442,7 @@ index 4ac545d8..8d3082a8 100644
            return {
              ...thread,
              tags: command.tagged
-@@ -11892,6 +11928,39 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
+@@ -11892,6 +11933,51 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
              (cause) => new OrchestratorProjectionError({ threadId: command.parentThreadId, cause }),
            ),
          );
@@ -465,6 +470,18 @@ index 4ac545d8..8d3082a8 100644
 +        ) {
 +          return yield* reject("La delegación no está autorizada o cambió el estado del proyecto.");
 +        }
++        const request = yield* projectionStore
++          .getRunMessage(root.id, command.parentRunId)
++          .pipe(
++            Effect.mapError(
++              (cause) => new OrchestratorProjectionError({ threadId: root.id, cause }),
++            ),
++          );
++        if (isDirectThreadRequest(request)) {
++          return yield* reject(
++            "Abre el hilo solicitado directamente con t3_thread_launch. Incluye el mensaje inicial en la misma llamada. No delegues la apertura.",
++          );
++        }
 +        const active = yield* projectionStore
 +          .countProjectWorkers()
 +          .pipe(
@@ -477,7 +494,7 @@ index 4ac545d8..8d3082a8 100644
        const parentRun = parentProjection.runs.find(
          (candidate) => candidate.id === command.parentRunId,
        );
-@@ -11970,11 +12039,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
+@@ -11970,11 +12056,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
            createdBy: command.createdBy,
            creationSource: command.creationSource,
          }),
@@ -546,7 +563,7 @@ index 9bdc34fd..a8a12f36 100644
        getRunCount: readOnReader(getRunCount),
        listAppOwnedChildThreadIds: readOnReader(listAppOwnedChildThreadIds),
 diff --git a/apps/server/src/orchestration-v2/ProviderTurnStartService.ts b/apps/server/src/orchestration-v2/ProviderTurnStartService.ts
-index 291010d9..7f26bc19 100644
+index 291010d9..93afa681 100644
 --- a/apps/server/src/orchestration-v2/ProviderTurnStartService.ts
 +++ b/apps/server/src/orchestration-v2/ProviderTurnStartService.ts
 @@ -1,3 +1,4 @@
@@ -561,7 +578,7 @@ index 291010d9..7f26bc19 100644
 +        // Include role instructions in the delivery decision and context budget even on a clean first turn.
 +        slashCommand || goalCommand || manualResume || compactionMessageIds().has(run.userMessageId)
 +          ? ""
-+          : projectContext(projection.thread),
++          : projectContext(projection.thread, providerMessage),
          !compactionMessageIds().has(run.userMessageId) &&
          previousTurnInterruptedOnFailure({ run, runs: projection.runs, providerTurns })
            ? SERVER_FAILURE_INTERRUPT_NOTE
@@ -1002,6 +1019,35 @@ index 87205d86..5d0dfdd3 100644
        {/* Sent messages have no message id; citations name their turn item instead. */}
        <AssistantCitationSource
          messageId={MessageId.make(row.id)}
+diff --git a/apps/web/src/components/chat/TimelineToolActivityIcon.tsx b/apps/web/src/components/chat/TimelineToolActivityIcon.tsx
+index b3c8fa04..06c23921 100644
+--- a/apps/web/src/components/chat/TimelineToolActivityIcon.tsx
++++ b/apps/web/src/components/chat/TimelineToolActivityIcon.tsx
+@@ -4,7 +4,6 @@ import type { ToolActivityIcon } from "@t3tools/contracts/providerRuntime";
+ import { toolActivityFaviconUrl } from "@t3tools/shared/favicon";
+ import { getProjectFaviconCacheKey } from "@t3tools/shared/projectFavicon";
+ import { use, useState } from "react";
+-import { T3Wordmark } from "../T3Wordmark";
+ import {
+   BotIcon,
+   BrainIcon,
+@@ -223,8 +222,6 @@ function WorkEntryIcon({ name, className }: { name: WorkEntryIconName; className
+       return <Code2Icon className={className} aria-hidden />;
+     case "device":
+       return <SmartphoneIcon className={className} aria-hidden />;
+-    case "t3-code":
+-      return <T3Wordmark className={className} aria-hidden />;
+     case "check":
+       return <CheckIcon className={className} aria-hidden />;
+     case "list-todo":
+@@ -245,6 +242,7 @@ function WorkEntryIcon({ name, className }: { name: WorkEntryIconName; className
+       return <SquarePenIcon className={className} aria-hidden />;
+     case "terminal":
+       return <TerminalIcon className={className} aria-hidden />;
++    case "t3-code":
+     case "wrench":
+       return <WrenchIcon className={className} aria-hidden />;
+     case "x":
 diff --git a/apps/web/src/components/chat/TimelineUserMessageRow.tsx b/apps/web/src/components/chat/TimelineUserMessageRow.tsx
 index fe5c814e..27ba9ebb 100644
 --- a/apps/web/src/components/chat/TimelineUserMessageRow.tsx
@@ -1029,6 +1075,27 @@ index fe5c814e..27ba9ebb 100644
          </p>
        ) : null}
        {/* The row's heading already names the guest for screen readers. */}
+diff --git a/apps/web/src/components/chat/V2LifecycleRow.tsx b/apps/web/src/components/chat/V2LifecycleRow.tsx
+index 0f4e161d..f5ee9351 100644
+--- a/apps/web/src/components/chat/V2LifecycleRow.tsx
++++ b/apps/web/src/components/chat/V2LifecycleRow.tsx
+@@ -82,7 +82,6 @@ import { TimelineSystemDivider } from "./TimelineSystemDivider";
+ import { subagentResumedSince } from "./V2LifecycleRow.logic";
+ import { Button, InlineButton } from "../ui/button";
+ import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
+-import { T3Wordmark } from "../T3Wordmark";
+
+ export type { HandoffTimelineRun } from "@t3tools/client-runtime/handoff";
+
+@@ -191,7 +190,7 @@ export function V2LifecycleRow(props: {
+     return (
+       <WorkLogRow
+         data-v2-item-type={item.type}
+-        icon={<T3Wordmark className="size-4 text-icon-muted" aria-hidden />}
++        icon={<MessageSquareIcon className="size-4 text-icon-muted" aria-hidden />}
+         label={
+           item.title ? (
+             <T>
 diff --git a/apps/web/src/components/chat/useRightPanelActions.ts b/apps/web/src/components/chat/useRightPanelActions.ts
 index 7f0bce5a..283374ff 100644
 --- a/apps/web/src/components/chat/useRightPanelActions.ts
@@ -7204,17 +7271,18 @@ index 8eb995ea..74a4441d 100644
    /**
     * The shell can leave older settled threads out of snapshots (`omitOlderSettled`), and
 diff --git a/packages/provider-core/src/server/orchestrationInstructions.ts b/packages/provider-core/src/server/orchestrationInstructions.ts
-index 24e687f4..1616e9c1 100644
+index 24e687f4..010f4b72 100644
 --- a/packages/provider-core/src/server/orchestrationInstructions.ts
 +++ b/packages/provider-core/src/server/orchestrationInstructions.ts
-@@ -22,15 +22,19 @@ export const t3CodeOrchestrationSections = (
+@@ -22,15 +22,20 @@ export const t3CodeOrchestrationSections = (
    nativeSubagents = true,
    { themeRouting = false, widgetRouting = false }: T3CodeOrchestrationOptions = {},
  ): ReadonlyArray<string> => [
 -  `## T3 Code orchestration
 +  typeof process !== "undefined" && process.env.T3CODE_PROJECT_ARCHITECT === "1"
 +    ? `## GCode Projects
-+- When assigned the project architect role, prepare a self-contained prompt and use delegate_task first for every new assignment, even simple questions at the highest reasoning effort. Never use native subagents. Honor pauses, explicit requests not to delegate and user permissions. Only delegate questions, plans and reviews as read-only work.
++- Project architect: handle explicit thread controls directly. For a requested new conversation use t3_thread_launch once with the requested model and any initial message. Never delegate a preflight or open a helper thread. Reuse clientRequestId on retry. For existing threads, use their IDs.
++- For all other new project assignments, prepare a self-contained prompt and use delegate_task first, even for simple questions at the highest reasoning effort. Never use native subagents. Honor pauses, explicit requests not to delegate and user permissions. Keep questions, plans and reviews read-only.
 +- A project worker must never delegate. Do not treat delivery updates or retries as new assignments. Follow the running delegate's next action without polling.`
 +    : `## T3 Code orchestration
 

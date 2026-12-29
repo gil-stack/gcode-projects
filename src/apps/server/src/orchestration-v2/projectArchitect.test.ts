@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { buildCodexAdditionalContext } from "../provider/CodexDeveloperInstructions.ts";
-import { projectContext } from "./projectArchitect.ts";
+import { isDirectThreadRequest, projectContext } from "./projectArchitect.ts";
 
 const root = {
   parentThreadId: null,
@@ -42,6 +42,31 @@ describe("projectContext", () => {
     }
   });
 
+  it("launches the requested conversation with its message, without a helper assignment", () => {
+    vi.stubEnv("T3CODE_PROJECT_ARCHITECT", "1");
+    const request = {
+      createdBy: "user",
+      role: "user",
+      text: "Abre un hilo nuevo de DeepSeek y dile hola y test",
+    } as const;
+    const instructions = projectContext(architect, request);
+    expect(instructions).toContain("t3_thread_launch");
+    expect(instructions).toContain("message on that same launch");
+    expect(instructions).not.toContain("delegate_task");
+    expect(
+      projectContext({ ...architect, tags: [...architect.tags, "gcode:paused"] }, request),
+    ).not.toContain("t3_thread_launch");
+    expect(isDirectThreadRequest({ ...request, createdBy: "agent" })).toBe(false);
+    for (const text of [
+      "¿Cómo se abre un hilo?",
+      "Investiga cómo crear un hilo",
+      "Delega la revisión a QA",
+      "No abras un hilo",
+    ]) {
+      expect(projectContext(architect, { ...request, text })).toContain("delegate_task");
+    }
+  });
+
   it("keeps delegation first for Astra at xhigh even with native subagents available", () => {
     vi.stubEnv("T3CODE_PROJECT_ARCHITECT", "1");
     const context = buildCodexAdditionalContext(
@@ -50,6 +75,7 @@ describe("projectContext", () => {
     );
     const rules = context.t3_code_orchestration_01?.value;
     expect(rules).toContain("delegate_task first");
+    expect(rules).toContain("t3_thread_launch once");
     expect(rules).not.toContain("Ordinary coding tasks need no T3 tools");
     expect(rules).not.toContain("spawn_agent");
   });

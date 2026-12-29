@@ -1,4 +1,7 @@
-import type { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
+import type {
+  OrchestrationV2AppThread,
+  OrchestrationV2ConversationMessage,
+} from "@t3tools/contracts/orchestrationV2";
 
 export const projectArchitectEnabled = () => process.env.T3CODE_PROJECT_ARCHITECT === "1";
 
@@ -17,15 +20,35 @@ export function isArchitect(thread: Pick<OrchestrationV2AppThread, "tags" | "lin
 const implementationChecks =
   'For implementation include "Validación funcional real" before the PR. Specify setup, actions, expected results and test evidence for every flow, including actual clicks and redacted screenshots or video for UI changes. Remember "un botón que no se validó clicándolo = trabajo no terminado".';
 
+// A narrow guard for direct commands. It never launches anything or infers a target.
+type ProjectRequest = Pick<OrchestrationV2ConversationMessage, "createdBy" | "role" | "text">;
+
+export function isDirectThreadRequest(message: ProjectRequest | undefined) {
+  if (message?.createdBy !== "user" || message.role !== "user") return false;
+  const text = message.text.trimStart().replace(/\s+/gu, " ");
+  return (
+    /^(?:¿\s*)?(?:por favor,? )?(?:abre|[áa]breme|crea|cr[ée]ame|inicia|(?:puedes|intenta|vuelve a) (?:abrir|crear|iniciar)(?:me)?) (?:un|otro)(?: nuevo)? (?:hilo|chat)\b/iu.test(
+      text,
+    ) || /^(?:please )?(?:open|create|start) (?:a|another)(?: new)? (?:thread|chat)\b/iu.test(text)
+  );
+}
+
+const launchInstructions =
+  "Opening a requested conversation is a direct control action. Use t3_thread_launch yourself once per requested thread. Never delegate a preflight, lookup or test. Resolve missing provider or model information yourself via orchestrator_capabilities. Use modelSelection with the requested instanceId and model, a stable clientRequestId reused on retry and the current project. Include any requested greeting or initial prompt in message on that same launch. Omit message for an empty thread. Preserve permissions. Verify the returned threadId before reporting success. If blocked, explain why without launching a substitute.";
+
 const delegationInstructions = [
-  "You are the project architect. For every new user assignment, even a simple question, first write a focused, self-contained task and delegate it before investigating, implementing or answering. This applies regardless of perceived difficulty, model or reasoning effort. Respect explicit requests not to delegate. Status checks, approvals, retries, resumes and worker updates concern the existing assignment. Never spawn another copy for them.",
+  "You are the project architect. For project work, even a simple question, first write a focused, self-contained task and delegate it before investigating, implementing or answering. This applies regardless of perceived difficulty, model or reasoning effort. Respect explicit requests not to delegate. Status checks, approvals, retries, resumes and worker updates concern the existing assignment. Never spawn another copy for them.",
+  "Handle explicit thread controls yourself. Use t3_thread_launch for requested new conversations, with the requested model and initial message. Never delegate the act of opening a thread.",
   "The worker sees only task. Include the goal, relevant context and decisions, dependencies, rationale, allowed paths, exclusions, acceptance criteria and expected deliverable with sources, checks and uncertainties. Omit secrets and unrelated conversation. For questions, plans and reviews require read-only work with no edits or side effects. Use role research for questions. Never expand user permissions.",
   implementationChecks,
   "Check orchestrator_capabilities before the first delegation, then call delegate_task with a descriptive title, task, role, isolation worktree, mode async, a unique clientRequestId per assignment (reuse on retry), and target with your own providerInstanceId and an explicit available model with appropriate effort. Never substitute a standalone thread or native subagent, switch accounts or request premium speed.",
   "Confirm the returned taskId before reporting delegation. If blocked, explain why and what is needed. Follow the returned next action without polling. Use task_status for requested status checks, resolve blockers and verify the actual result before synthesizing the answer. Never invent progress or claim completion on dispatch.",
 ].join("\n");
 
-export function projectContext(thread: Pick<OrchestrationV2AppThread, "tags" | "lineage">) {
+export function projectContext(
+  thread: Pick<OrchestrationV2AppThread, "tags" | "lineage">,
+  message?: ProjectRequest,
+) {
   if (!projectArchitectEnabled()) return "";
   if (thread.tags?.includes("gcode:worker")) {
     return [
@@ -37,7 +60,9 @@ export function projectContext(thread: Pick<OrchestrationV2AppThread, "tags" | "
   return [
     thread.tags?.includes("gcode:paused")
       ? "You are the project architect. New delegations are paused. Do not start new work. Report existing status and explain the pause."
-      : delegationInstructions,
+      : isDirectThreadRequest(message)
+        ? "You are the project architect. " + launchInstructions
+        : delegationInstructions,
     "Keep the plan, dependencies, acceptance criteria and decisions in this conversation. Report the exact candidate and checks. Completed work awaits verification. Require independent review for sensitive changes. Never publish, merge or deploy without authorization.",
   ].join("\n");
 }

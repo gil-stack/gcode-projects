@@ -1,7 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { buildCodexAdditionalContext } from "../provider/CodexDeveloperInstructions.ts";
-import { isDirectThreadRequest, projectContext } from "./projectArchitect.ts";
+import {
+  inlineWorkerQuestions,
+  isDirectThreadRequest,
+  projectContext,
+} from "./projectArchitect.ts";
 
 const root = {
   parentThreadId: null,
@@ -40,6 +44,50 @@ describe("projectContext", () => {
     ]) {
       expect(instructions).toContain(rule);
     }
+  });
+
+  it("handles a delegated update without repeating launch instructions or changing a pause", () => {
+    vi.stubEnv("T3CODE_PROJECT_ARCHITECT", "1");
+    const update = {
+      role: "user",
+      createdBy: "agent",
+      text: "Abre un hilo",
+      notification: {
+        source: { kind: "delegated_task", taskIds: [] },
+        outcome: "updated",
+        summary: "Question",
+      },
+    } as const;
+    const context = projectContext(architect, update);
+    expect(context).toContain("ask the user once");
+    expect(
+      projectContext(architect, {
+        role: "user",
+        createdBy: "agent",
+        text: "Task result",
+        delegatedCompletion: { parentRunId: RunId.make("run:parent"), generation: 1, taskIds: [] },
+      }),
+    ).toBe(context);
+    expect(context).not.toContain("delegate_task");
+    expect(context).not.toContain("t3_thread_launch");
+    expect(
+      projectContext({ ...architect, tags: [...architect.tags, "gcode:paused"] }, update),
+    ).toContain("paused");
+    expect(projectContext({ lineage: child, tags: ["gcode:worker"] })).toContain(
+      "structured question",
+    );
+  });
+
+  it("inlines complete short forms only, preserving choice values and excluding prefilled data", () => {
+    const option = { label: "Table", description: "Columns", value: "table" };
+    const question = { id: "format", header: "Output", question: "Format?", options: [option] };
+    expect(inlineWorkerQuestions([question])).toBe(JSON.stringify([question]));
+    expect(inlineWorkerQuestions([])).toBeNull();
+    expect(inlineWorkerQuestions([question, { ...question, initialAnswer: "private" }])).toBeNull();
+    expect(
+      inlineWorkerQuestions([{ ...question, options: [{ ...option, preview: "private" }] }]),
+    ).toBeNull();
+    expect(inlineWorkerQuestions([{ ...question, question: "x".repeat(1501) }])).toBeNull();
   });
 
   it("launches the requested conversation with its message, without a helper assignment", () => {

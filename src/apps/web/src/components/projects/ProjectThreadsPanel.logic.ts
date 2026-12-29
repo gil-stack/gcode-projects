@@ -18,7 +18,7 @@ import {
 import { formatSelectedEffort } from "@t3tools/client-runtime/state/thread-execution";
 import { promptTitle } from "@t3tools/client-runtime/state/subagentRuntime";
 import type { ThreadSubagentOverviewRow } from "@t3tools/client-runtime/state/thread-subagents";
-import { subagentRequest } from "@t3tools/client-runtime/state/threads";
+import { subagentRequest, threadAttentionRequest } from "@t3tools/client-runtime/state/threads";
 import { resolveSelectableModel } from "@t3tools/shared/model";
 import * as DateTime from "effect/DateTime";
 
@@ -258,7 +258,13 @@ export function projectThreadsRowView(
   context: ProjectThreadsRowViewContext,
 ): ProjectThreadsRowView {
   const { subagent, childShell, workflowGroup } = row;
-  const attention = childShell !== null ? subagentRequest(childShell) : null;
+  const access = projectThreadsRowAccess(row);
+  const attention =
+    childShell === null
+      ? null
+      : access === "launched"
+        ? threadAttentionRequest(childShell)
+        : subagentRequest(childShell);
   const metadataSelection =
     subagent?.modelSelection ?? (subagent?.model?.trim() ? undefined : childShell?.modelSelection);
   const providerInstanceId =
@@ -333,7 +339,7 @@ export function projectThreadsRowView(
     statusLabel: projectThreadsStatusLabel(row.status, attention),
     statusTone: projectThreadsStatusTone(row.status, attention, row.active),
     attention,
-    access: projectThreadsRowAccess(row),
+    access,
     providerInstanceId,
     driver,
     modelLabel,

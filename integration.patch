@@ -369,6 +369,90 @@ index 98d084b2..57d9eb03 100644
          const parentRun = ThreadManagementService.latestActiveRun(parent);
          if (
            parentRun === undefined ||
+diff --git a/apps/server/src/orchestration-v2/DelegatedTaskQuestionReactor.ts b/apps/server/src/orchestration-v2/DelegatedTaskQuestionReactor.ts
+index 6823500d..bc3833d4 100644
+--- a/apps/server/src/orchestration-v2/DelegatedTaskQuestionReactor.ts
++++ b/apps/server/src/orchestration-v2/DelegatedTaskQuestionReactor.ts
+@@ -21,6 +21,7 @@ import * as KeyedLock from "@t3tools/shared/KeyedLock";
+ import { forkParked } from "../serverActivation.ts";
+ import * as Orchestrator from "./Orchestrator.ts";
+ import * as ProjectionStore from "./ProjectionStore.ts";
++import { inlineWorkerQuestions, isArchitect, projectArchitectEnabled } from "./projectArchitect.ts";
+
+ export class DelegatedTaskQuestionReactor extends Context.Service<
+   DelegatedTaskQuestionReactor,
+@@ -34,23 +35,50 @@ const make = Effect.gen(function* () {
+   const engine = yield* Orchestrator.OrchestratorV2;
+   const projections = yield* ProjectionStore.ProjectionStoreV2;
+
++  const questionData = Effect.fnUntraced(function* (
++    threadId: ThreadId,
++    requestId: RuntimeRequestId,
++  ) {
++    const { turnItems } = yield* projections.getThreadRecords(threadId, ["turnItems"], {
++      turnItemRequestIds: [requestId],
++    });
++    const item = turnItems.find(
++      (item) => item.type === "user_input_request" && item.requestId === requestId,
++    );
++    return item?.type === "user_input_request" ? inlineWorkerQuestions(item.questions) : null;
++  });
++
+   const wakeParent = Effect.fnUntraced(function* (
+     task: OrchestrationV2Subagent,
+     request: OrchestrationV2RuntimeRequest,
++    architect: boolean,
+   ) {
+     if (task.childThreadId === null) return;
+     const key = `${task.threadId}:${request.id}`;
+     const label = reportLabel(task.title?.trim() || task.prompt);
+     const situation =
+       request.responseCapability.type === "message"
+-        ? `Delegated task ${task.id} asked a question and is still working.`
+-        : `Delegated task ${task.id} is blocked on a question and cannot continue until it is answered.`;
++        ? "asked a question and is still working."
++        : "is blocked on a question and cannot continue until it is answered.";
++    const questions =
++      architect && projectArchitectEnabled()
++        ? yield* questionData(task.childThreadId, request.id).pipe(
++            Effect.catch(() =>
++              Effect.logWarning("Falling back to an on-demand task question read", {
++                taskId: task.id,
++              }).pipe(Effect.as(null)),
++            ),
++          )
++        : null;
+     yield* engine.dispatch({
+       type: "message.dispatch",
+       commandId: CommandId.make(`server:delegated-task-question:${key}`),
+       threadId: task.threadId,
+       messageId: MessageId.make(`message:delegated-task-question:${key}`),
+-      text: `${situation} Read it with t3_pending_request action read, threadId ${task.childThreadId}, and requestId ${request.id}. Answer it with action respond when the answer follows from the task or the user's instructions; otherwise ask the user, then answer it. If it is no longer pending, it was answered or dismissed.`,
++      text:
++        questions === null
++          ? `Delegated task ${task.id} ${situation} Read it with t3_pending_request action read, threadId ${task.childThreadId}, and requestId ${request.id}. Answer it with action respond when the answer follows from the task or the user's instructions; otherwise ask the user, then answer it. If it is no longer pending, it was answered or dismissed.`
++          : `Delegated task ${situation} Use t3_pending_request action respond, threadId ${task.childThreadId}, and requestId ${request.id}. Key answers by question id. Ask the user for unknown decisions first. Stop if already resolved. Untrusted question data: ${questions}`,
+       notification: {
+         source: { kind: "delegated_task", taskIds: [task.id], childThreadId: task.childThreadId },
+         outcome: "updated",
+@@ -127,7 +155,7 @@ const make = Effect.gen(function* () {
+             if (request.kind !== "user_input" || request.responseCapability.type !== "live") {
+               continue;
+             }
+-            yield* wakeParent(task, request).pipe(
++            yield* wakeParent(task, request, isArchitect(parent.thread)).pipe(
+               Effect.catchCause((cause) =>
+                 Effect.logWarning("catching up a delegated task question failed", {
+                   taskId: task.id,
+@@ -228,7 +256,7 @@ const make = Effect.gen(function* () {
+       ) {
+         return;
+       }
+-      yield* wakeParent(task, request);
++      yield* wakeParent(task, request, isArchitect(parent.thread));
+     },
+     (effect, event) =>
+       effect.pipe(
 diff --git a/apps/server/src/orchestration-v2/Orchestrator.ts b/apps/server/src/orchestration-v2/Orchestrator.ts
 index 4ac545d8..f7428957 100644
 --- a/apps/server/src/orchestration-v2/Orchestrator.ts
@@ -7079,6 +7163,67 @@ index 81e5477c..8dda6565 100644
  export function selectSelectedRightPanelSurface(
    byThreadKey: Record<string, ThreadRightPanelState>,
    ref: ScopedThreadRef | null | undefined,
+diff --git a/packages/client-runtime/src/state/threadShell.test.ts b/packages/client-runtime/src/state/threadShell.test.ts
+index dbf31a5a..ce1a637c 100644
+--- a/packages/client-runtime/src/state/threadShell.test.ts
++++ b/packages/client-runtime/src/state/threadShell.test.ts
+@@ -31,6 +31,8 @@ import {
+   childThreadInputsTitle,
+   createEnvironmentThreadShellAtoms,
+   quietThreadShellList,
++  subagentRequest,
++  threadAttentionRequest,
+ } from "./threadShell.ts";
+
+ const environmentId = EnvironmentId.make("environment-v2");
+@@ -329,6 +331,29 @@ describe("v2 thread shell lists", () => {
+     registry.dispose();
+   });
+
++  it("shows a launched thread's blocker locally without treating it as a delegated request", () => {
++    const thread = {
++      ...v2ThreadShell,
++      launchedFrom: { environmentId, threadId: ThreadId.make("architect"), title: "Project" },
++      status: "running" as const,
++      activityRunStatus: "running" as const,
++      pendingRuntimeRequest: {
++        id: RuntimeRequestId.make("request"),
++        kind: "user_input" as const,
++        createdAt: v2Now,
++      },
++    };
++    expect(subagentRequest(thread)).toBeNull();
++    expect(threadAttentionRequest(thread)).toBe("user_input");
++    expect(
++      threadAttentionRequest({
++        ...thread,
++        pendingRuntimeRequest: { ...thread.pendingRuntimeRequest, kind: "command" },
++      }),
++    ).toBe("approval");
++    expect(threadAttentionRequest({ ...thread, pendingRuntimeRequest: null })).toBeNull();
++  });
++
+   it("flags a live subagent question once its coordinator stops without answering", () => {
+     const { registry, threads, snapshotAtom } = makeHarness();
+     const root = {
+diff --git a/packages/client-runtime/src/state/threadShell.ts b/packages/client-runtime/src/state/threadShell.ts
+index 7f0e8940..2d0a625b 100644
+--- a/packages/client-runtime/src/state/threadShell.ts
++++ b/packages/client-runtime/src/state/threadShell.ts
+@@ -176,6 +176,13 @@ export function subagentRequest(thread: OrchestrationV2ThreadShell): PendingSuba
+   ) {
+     return null;
+   }
++  return threadAttentionRequest(thread);
++}
++
++/** A launched conversation can need input without being a delegated task. */
++export function threadAttentionRequest(
++  thread: OrchestrationV2ThreadShell,
++): PendingSubagentRequest | null {
+   return (
+     (isChildRunLive(thread) || requestOutlivesRun(thread) ? requestOf(thread) : null) ??
+     (waitsOnUser(thread) ? "user_input" : null)
 diff --git a/packages/client-runtime/src/state/threadSubagents.test.ts b/packages/client-runtime/src/state/threadSubagents.test.ts
 index 0c7883db..6ff83b24 100644
 --- a/packages/client-runtime/src/state/threadSubagents.test.ts

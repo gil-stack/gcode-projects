@@ -25,6 +25,7 @@ import {
   TerminalIcon,
 } from "lucide-react";
 import {
+  useId,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -32,6 +33,7 @@ import {
   type RefCallback,
 } from "react";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { observeResize } from "~/lib/observeResize";
 import { textDirection } from "~/textDirection";
 import { cn } from "~/lib/utils";
 
@@ -76,7 +78,7 @@ import {
   type ProjectThreadsTab,
 } from "./ProjectThreadsPanel.logic";
 
-type ProjectThreadsScrollZone = "threads" | "context" | "detail";
+type ProjectThreadsScrollZone = keyof ProjectThreadsPanelStoredScroll;
 
 const PANEL_CLASS =
   "flex h-full min-h-0 w-full min-w-[320px] max-w-[460px] flex-1 flex-col border-l border-border/60 bg-background text-foreground outline-none";
@@ -140,20 +142,36 @@ function ProjectThreadsPanelContent({ threadRef }: { readonly threadRef: ScopedT
   const storageKey = projectThreadsPanelStorageKey(threadRef);
   const [initialState] = useState(() => readProjectThreadsPanelState(storageKey));
   const [tab, setTab] = useState<ProjectThreadsTab>(initialState.tab);
+  const completedListId = useId();
+  const [completedOpen, setCompletedOpen] = useState(initialState.completedOpen);
   const [selectedKey, setSelectedKey] = useState<string | null>(initialState.selectedKey);
   const scrollPositionsRef = useRef<ProjectThreadsPanelStoredScroll>(initialState.scroll);
   const pendingFocusKeyRef = useRef<string | null>(null);
   const focusDetail = useRef(false);
-  const listScrollRef = (list: HTMLDivElement | null) => {
+  const restoreList = (list: HTMLDivElement | null, zone: "threads" | "completed") => {
     if (!list) return;
-    list.scrollTop = scrollPositionsRef.current.threads;
-    for (const item of list.querySelectorAll<HTMLElement>("[data-project-threads-row]")) {
-      if (item.dataset.projectThreadsRow === pendingFocusKeyRef.current) {
-        item.focus({ preventScroll: true });
-        pendingFocusKeyRef.current = null;
-        break;
+    const top = scrollPositionsRef.current[zone];
+    list.scrollTop = top;
+    if (pendingFocusKeyRef.current !== null) {
+      for (const item of list.querySelectorAll<HTMLElement>("[data-project-threads-row]")) {
+        if (item.dataset.projectThreadsRow === pendingFocusKeyRef.current) {
+          item.focus({ preventScroll: true });
+          item.scrollIntoView({ block: "nearest" });
+          pendingFocusKeyRef.current = null;
+          return;
+        }
       }
     }
+    // The usage footer can mount after the list and reduce its viewport on reload.
+    const clamped = list.scrollTop;
+    if (clamped >= top || !list.clientHeight) return;
+    const initialHeight = list.clientHeight;
+    const stop = observeResize(list, () => {
+      if (list.clientHeight === initialHeight) return;
+      stop();
+      if (list.scrollTop === clamped) list.scrollTop = top;
+    });
+    return stop;
   };
   const contextScrollRef = (node: HTMLDivElement | null) => {
     if (node) node.scrollTop = scrollPositionsRef.current.context;
@@ -215,6 +233,8 @@ function ProjectThreadsPanelContent({ threadRef }: { readonly threadRef: ScopedT
       currentProject,
     }),
   );
+  const completed = rowViews.filter((view) => view.groupId === "completed");
+  const openCount = rowViews.length - completed.length;
   const groupedViews = PROJECT_THREADS_GROUPS.map((group) => ({
     group,
     views: rowViews.filter((view) => view.groupId === group.id),
@@ -234,11 +254,13 @@ function ProjectThreadsPanelContent({ threadRef }: { readonly threadRef: ScopedT
           (currentShell?.pendingBackgroundTasks.some((task) => task.kind === "subagent") ??
             false))));
 
-  const remember = (nextTab: ProjectThreadsTab, key: string | null) => {
+  const remember = (nextTab: ProjectThreadsTab, key: string | null, expanded = completedOpen) => {
+    setCompletedOpen(expanded);
     setTab(nextTab);
     setSelectedKey(key);
     writeProjectThreadsPanelState(storageKey, {
       tab: nextTab,
+      completedOpen: expanded,
       selectedKey: key,
       scroll: scrollPositionsRef.current,
     });
@@ -247,6 +269,7 @@ function ProjectThreadsPanelContent({ threadRef }: { readonly threadRef: ScopedT
     scrollPositionsRef.current = { ...scrollPositionsRef.current, [zone]: top };
     writeProjectThreadsPanelState(storageKey, {
       tab,
+      completedOpen,
       selectedKey,
       scroll: scrollPositionsRef.current,
     });
@@ -254,7 +277,7 @@ function ProjectThreadsPanelContent({ threadRef }: { readonly threadRef: ScopedT
   const closeDetail = () => {
     if (selectedKey === null) return;
     pendingFocusKeyRef.current = selectedKey;
-    remember("threads", null);
+    remember("threads", null, completedOpen || selectedView?.groupId === "completed");
   };
 
   const openDetail = (key: string) => {
@@ -312,7 +335,7 @@ function ProjectThreadsPanelContent({ threadRef }: { readonly threadRef: ScopedT
         <>
           <ProjectThreadsHeader
             tab={tab}
-            rowCount={rowViews.length}
+            rowCount={openCount}
             onTabChange={(next) => remember(next, null)}
           />
           {tab === "threads" ? (
@@ -324,11 +347,19 @@ function ProjectThreadsPanelContent({ threadRef }: { readonly threadRef: ScopedT
               />
             ) : (
               <div
-                ref={listScrollRef}
+                ref={(node) => restoreList(node, "threads")}
                 data-testid="project-threads-list-scroll"
                 onScroll={(event) => handleScroll("threads", event.currentTarget.scrollTop)}
-                className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-1.5 pt-1.5 pb-2 [scrollbar-width:thin]"
+                className={cn(
+                  "min-h-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-width:thin]",
+                  (openCount > 0 || familyReadState === "failed") && "px-1.5 pt-1.5 pb-2",
+                )}
               >
+                {openCount === 0 && !completedOpen && familyReadState === "settled" ? (
+                  <p className="flex h-full items-center justify-center px-3 text-sm text-muted-foreground">
+                    <T>Sin hilos pendientes</T>
+                  </p>
+                ) : null}
                 <div
                   role="list"
                   aria-label={gt`Hilos del proyecto`}
@@ -387,6 +418,49 @@ function ProjectThreadsPanelContent({ threadRef }: { readonly threadRef: ScopedT
               onScroll={handleScroll}
             />
           )}
+          {tab === "threads" && completed.length > 0 ? (
+            <section
+              className={cn(
+                "flex min-h-0 flex-col border-t border-border/70 bg-sidebar",
+                (openCount > 0 || familyReadState === "failed") && "max-h-[50%]",
+              )}
+            >
+              <button
+                type="button"
+                id={completedListId + "-toggle"}
+                aria-expanded={completedOpen}
+                aria-controls={completedListId}
+                onClick={() => remember("threads", null, !completedOpen)}
+                className="flex h-9 w-full shrink-0 items-center gap-1 px-3.5 text-xs font-semibold text-muted-foreground hover:bg-accent/55 hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
+              >
+                <T>Completados</T>
+                <ChevronRightIcon
+                  aria-hidden
+                  className={cn("size-3.5", completedOpen && "rotate-90")}
+                />
+                <span className="ml-auto font-normal tabular-nums">{completed.length}</span>
+              </button>
+              <div
+                id={completedListId}
+                aria-labelledby={completedListId + "-toggle"}
+                hidden={!completedOpen}
+                role="list"
+                ref={(node) => (completedOpen ? restoreList(node, "completed") : undefined)}
+                onScroll={(event) => handleScroll("completed", event.currentTarget.scrollTop)}
+                className="min-h-0 overflow-y-auto overscroll-contain px-1.5 pb-1.5 [scrollbar-width:thin]"
+              >
+                {completedOpen &&
+                  completed.map((view) => (
+                    <ProjectThreadsRow
+                      key={view.key}
+                      view={view}
+                      environmentId={environmentId}
+                      onOpen={openDetail}
+                    />
+                  ))}
+              </div>
+            </section>
+          ) : null}
         </>
       )}
     </div>
@@ -593,7 +667,7 @@ function ProjectThreadsRow(props: {
         {view.preview ? (
           <span
             className={cn(
-              "mt-0.5 line-clamp-2 block text-xs leading-4",
+              "mt-0.5 line-clamp-2 text-xs leading-4",
               failed ? "text-destructive/85" : "text-muted-foreground/90",
             )}
             dir="auto"

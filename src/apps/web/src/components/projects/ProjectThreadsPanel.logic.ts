@@ -26,19 +26,27 @@ export type ProjectThreadsTab = "threads" | "context";
 
 export interface ProjectThreadsPanelStoredScroll {
   readonly threads: number;
+  readonly completed: number;
   readonly context: number;
   readonly detail: number;
 }
 
 export interface ProjectThreadsPanelStoredState {
   readonly tab: ProjectThreadsTab;
+  readonly completedOpen: boolean;
   readonly selectedKey: string | null;
   readonly scroll: ProjectThreadsPanelStoredScroll;
 }
 
-const EMPTY_STORED_SCROLL: ProjectThreadsPanelStoredScroll = { threads: 0, context: 0, detail: 0 };
+const EMPTY_STORED_SCROLL: ProjectThreadsPanelStoredScroll = {
+  threads: 0,
+  completed: 0,
+  context: 0,
+  detail: 0,
+};
 const EMPTY_STORED_STATE: ProjectThreadsPanelStoredState = {
   tab: "threads",
+  completedOpen: false,
   selectedKey: null,
   scroll: EMPTY_STORED_SCROLL,
 };
@@ -70,9 +78,11 @@ export function readProjectThreadsPanelState(storageKey: string): ProjectThreads
         : {};
     return {
       tab,
+      completedOpen: record.completedOpen === true,
       selectedKey,
       scroll: {
         threads: projectThreadsSafeScrollTop(rawScroll.threads),
+        completed: projectThreadsSafeScrollTop(rawScroll.completed),
         context: projectThreadsSafeScrollTop(rawScroll.context),
         detail: projectThreadsSafeScrollTop(rawScroll.detail),
       },
@@ -111,7 +121,6 @@ export const PROJECT_THREADS_GROUPS: ReadonlyArray<ProjectThreadsGroupDefinition
   { id: "attention", label: mSource(msg("Atención")) },
   { id: "active", label: mSource(msg("En curso")) },
   { id: "waiting", label: mSource(msg("En espera")) },
-  { id: "completed", label: mSource(msg("Completados")) },
   { id: "failed", label: mSource(msg("Con error")) },
   { id: "stopped", label: mSource(msg("Detenidos")) },
 ];

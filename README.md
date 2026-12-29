@@ -40,7 +40,7 @@ Desde la raíz de este repositorio puedes ejecutar las pruebas de alcance e inte
 ```sh
 node --test scripts/*.test.mjs
 cd work/t3code
-git add -- apps/desktop/src apps/server/src apps/web packages/contracts/src scripts/build-desktop-artifact.ts
+git add -- apps/desktop/src apps/server/src apps/web packages/contracts/src packages/client-runtime/src packages/shared/src scripts/build-desktop-artifact.ts
 pnpm exec vp run check:changed v0.1.18 --concurrency 1 --compact
 pnpm exec vp run --filter @t3tools/web build
 pnpm exec vp run --filter t3 build:bundle

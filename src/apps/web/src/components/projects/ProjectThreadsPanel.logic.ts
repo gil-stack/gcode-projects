@@ -116,7 +116,7 @@ export const PROJECT_THREADS_GROUPS: ReadonlyArray<ProjectThreadsGroupDefinition
   { id: "stopped", label: mSource(msg("Detenidos")) },
 ];
 
-export type ProjectThreadsDetailAccess = "delegated" | "native" | "remote" | "inline";
+export type ProjectThreadsDetailAccess = "delegated" | "launched" | "native" | "remote" | "inline";
 
 export type ProjectThreadsStatusTone = "info" | "success" | "danger" | "muted";
 
@@ -238,7 +238,10 @@ function projectThreadsRowAccess(row: ThreadSubagentOverviewRow): ProjectThreads
   if (row.childThreadId === null) return "inline";
   const providerNative =
     row.subagent?.origin === "provider_native" || row.childShell?.creationSource === "provider";
-  return providerNative ? "native" : "delegated";
+  if (providerNative) return "native";
+  return row.subagent === null && row.childShell?.launchedFrom?.threadId === row.parentThreadId
+    ? "launched"
+    : "delegated";
 }
 
 export function projectThreadsRowView(

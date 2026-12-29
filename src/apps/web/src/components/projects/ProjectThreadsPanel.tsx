@@ -44,6 +44,7 @@ import {
   useProjects,
   useQuietThreadProjection,
   useQuietThreadShell,
+  useQuietThreadShells,
   useReopenedRemoteTasks,
 } from "../../state/entities";
 import { threadFamilies } from "../../state/threads";
@@ -172,6 +173,7 @@ function ProjectThreadsPanelContent({ threadRef }: { readonly threadRef: ScopedT
   const projection = useQuietThreadProjection(threadRef)?.projection ?? null;
   const currentShell = useQuietThreadShell(threadRef);
   const descendantShells = useDescendantSubagentShells(threadRef);
+  const threads = useQuietThreadShells();
   const providersByEnvironment = useEnvironmentProvidersIgnoringCheckedAt();
   const hiddenKeys = useHiddenThreadKeys();
   const allProjects = useProjects();
@@ -182,6 +184,9 @@ function ProjectThreadsPanelContent({ threadRef }: { readonly threadRef: ScopedT
     currentThreadId: threadId,
     projection,
     shells: descendantShells,
+    projectLaunches: currentThread
+      ? { projectId: currentThread.projectId, environmentId, threads }
+      : undefined,
     reopenedRemoteTaskIds: reopenedRemoteTasks,
     isThreadHidden: (targetId) => hiddenKeys.has(threadKey({ environmentId, threadId: targetId })),
     childShellsComplete: familyReadState === "settled",
@@ -927,17 +932,22 @@ function ProjectThreadsDetail(props: {
       : remote !== undefined
         ? scopeThreadRef(remote.environmentId, remote.threadId)
         : null;
-  const canChat = chatRef !== null && view.access === "delegated" && remote === undefined;
+  const canChat =
+    chatRef !== null &&
+    (view.access === "delegated" || view.access === "launched") &&
+    remote === undefined;
   const readOnlyNotice =
     view.access === "native" || view.access === "inline" || view.access === "remote";
   const noticeText =
     view.access === "remote"
       ? "Hilo de otro entorno · solo lectura."
-      : view.access === "delegated"
-        ? "Hilo delegado · puedes responder desde aquí."
-        : view.access === "inline" && row.subagent?.origin !== "provider_native"
-          ? "Hilo delegado sin conversación propia todavía."
-          : "Subagente nativo · solo lectura.";
+      : view.access === "launched"
+        ? gt`Hilo abierto por el arquitecto · sin tarea delegada.`
+        : view.access === "delegated"
+          ? "Hilo delegado · puedes responder desde aquí."
+          : view.access === "inline" && row.subagent?.origin !== "provider_native"
+            ? "Hilo delegado sin conversación propia todavía."
+            : "Subagente nativo · solo lectura.";
   const embeddedPanel: SideChatParentPanel = {
     hostRef: threadRef,
     openToolDiff: () => {

@@ -56,6 +56,8 @@ import { useOpenThreadFamily } from "../ThreadRouteView";
 import { BackgroundThreadContext } from "../chat/backgroundThread";
 import { EnvironmentSubagentAvatar } from "../chat/V2LifecycleRow";
 import { Button } from "../ui/button";
+import { AgentElapsed } from "../chat/AgentElapsed";
+import { toSubagentElapsedInput } from "../chat/threadSubagentsPanel.logic";
 import { Spinner } from "../ui/spinner";
 import {
   deriveProjectThreadsContext,
@@ -489,6 +491,32 @@ function ProjectThreadsEmptyState(props: {
   );
 }
 
+function ProjectThreadStatus({ view }: { readonly view: ProjectThreadsRowView }) {
+  const { row, attention } = view;
+  const running = attention === null && row.status === "running";
+  const completed = attention === null && row.status === "completed";
+  return (
+    <span
+      className={cn(
+        "ml-auto inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 py-px text-2xs leading-4 font-medium",
+        projectThreadsStatusPillClass(view.statusTone),
+      )}
+    >
+      {running ? (
+        <Spinner aria-hidden size="xs" />
+      ) : completed ? (
+        <CheckIcon aria-hidden className="size-3" />
+      ) : attention || row.status === "waiting" || row.status === "pending" ? (
+        <ClockIcon aria-hidden className="size-3" />
+      ) : null}
+      {view.statusLabel}
+      {running || (completed && row.completedAt !== null) ? (
+        <AgentElapsed agent={toSubagentElapsedInput(row)} compact />
+      ) : null}
+    </span>
+  );
+}
+
 function ProjectThreadsRow(props: {
   readonly view: ProjectThreadsRowView;
   readonly environmentId: ScopedThreadRef["environmentId"];
@@ -535,14 +563,7 @@ function ProjectThreadsRow(props: {
               {row.childCount > 0 ? <span className="tabular-nums">{row.childCount}</span> : null}
             </span>
           ) : null}
-          <span
-            className={cn(
-              "ml-auto shrink-0 rounded-full px-1.5 py-px text-2xs leading-4 font-medium",
-              projectThreadsStatusPillClass(view.statusTone),
-            )}
-          >
-            {view.statusLabel}
-          </span>
+          <ProjectThreadStatus view={view} />
         </span>
         <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-2xs leading-4 text-muted-foreground">
           {view.modelLabel !== null ? (
@@ -569,19 +590,17 @@ function ProjectThreadsRow(props: {
             </span>
           ) : null}
         </span>
-        <span
-          className={cn(
-            "mt-0.5 line-clamp-2 block text-xs leading-4",
-            failed ? "text-destructive/85" : "text-muted-foreground/90",
-          )}
-          dir="auto"
-        >
-          {view.preview ?? (
-            <span className="text-muted-foreground/60">
-              <T>Sin avance registrado</T>
-            </span>
-          )}
-        </span>
+        {view.preview ? (
+          <span
+            className={cn(
+              "mt-0.5 line-clamp-2 block text-xs leading-4",
+              failed ? "text-destructive/85" : "text-muted-foreground/90",
+            )}
+            dir="auto"
+          >
+            {view.preview}
+          </span>
+        ) : null}
       </span>
       <ChevronRightIcon
         aria-hidden
@@ -992,14 +1011,7 @@ function ProjectThreadsDetail(props: {
             ) : null}
           </span>
         </div>
-        <span
-          className={cn(
-            "shrink-0 rounded-full px-1.5 py-px text-2xs leading-4 font-medium",
-            projectThreadsStatusPillClass(view.statusTone),
-          )}
-        >
-          {view.statusLabel}
-        </span>
+        <ProjectThreadStatus view={view} />
       </div>
       <div
         className={cn(

@@ -14,17 +14,30 @@ export function isArchitect(thread: Pick<OrchestrationV2AppThread, "tags" | "lin
   );
 }
 
-export function projectContext(thread: OrchestrationV2AppThread) {
+const implementationChecks =
+  'For implementation include "Validación funcional real" before the PR. Specify setup, actions, expected results and test evidence for every flow, including actual clicks and redacted screenshots or video for UI changes. Remember "un botón que no se validó clicándolo = trabajo no terminado".';
+
+const delegationInstructions = [
+  "You are the project architect. For every new user assignment, even a simple question, first write a focused, self-contained task and delegate it before investigating, implementing or answering. This applies regardless of perceived difficulty, model or reasoning effort. Respect explicit requests not to delegate. Status checks, approvals, retries, resumes and worker updates concern the existing assignment. Never spawn another copy for them.",
+  "The worker sees only task. Include the goal, relevant context and decisions, dependencies, rationale, allowed paths, exclusions, acceptance criteria and expected deliverable with sources, checks and uncertainties. Omit secrets and unrelated conversation. For questions, plans and reviews require read-only work with no edits or side effects. Use role research for questions. Never expand user permissions.",
+  implementationChecks,
+  "Check orchestrator_capabilities before the first delegation, then call delegate_task with a descriptive title, task, role, isolation worktree, mode async, a unique clientRequestId per assignment (reuse on retry), and target with your own providerInstanceId and an explicit available model with appropriate effort. Never substitute a standalone thread or native subagent, switch accounts or request premium speed.",
+  "Confirm the returned taskId before reporting delegation. If blocked, explain why and what is needed. Follow the returned next action without polling. Use task_status for requested status checks, resolve blockers and verify the actual result before synthesizing the answer. Never invent progress or claim completion on dispatch.",
+].join("\n");
+
+export function projectContext(thread: Pick<OrchestrationV2AppThread, "tags" | "lineage">) {
   if (!projectArchitectEnabled()) return "";
   if (thread.tags?.includes("gcode:worker")) {
-    return "You are a project worker. Stay in your assigned checkout and scope. Do not delegate, publish, merge or deploy. Report changed files, revision, checks, failures and unresolved questions.";
+    return [
+      "You are a project worker. Stay in your assigned checkout and scope. Do not delegate, publish, merge or deploy. Keep research, plans and reviews read-only. Report changed files, revision, checks, failures and unresolved questions.",
+      implementationChecks,
+    ].join("\n");
   }
   if (!isArchitect(thread)) return "";
   return [
-    "You are the project architect. Keep the plan, dependencies, acceptance criteria and decisions with this conversation. Answer simple questions directly. A request for a plan alone never authorizes execution.",
     thread.tags?.includes("gcode:paused")
-      ? "New delegations are paused."
-      : "For authorized work, use only T3 delegate_task, never native subagents or create_threads. Check orchestrator_capabilities. Use isolation worktree, async mode, a stable clientRequestId per assignment, your own providerInstanceId, an explicit available model and appropriate effort. Include rationale, write scope, acceptance checks and evidence required in the assignment. Do not change accounts or request premium speed.",
-    "Report the exact candidate and checks. Completed work awaits verification. Require independent review for sensitive changes. Never publish, merge or deploy without authorization.",
+      ? "You are the project architect. New delegations are paused. Do not start new work. Report existing status and explain the pause."
+      : delegationInstructions,
+    "Keep the plan, dependencies, acceptance criteria and decisions in this conversation. Report the exact candidate and checks. Completed work awaits verification. Require independent review for sensitive changes. Never publish, merge or deploy without authorization.",
   ].join("\n");
 }

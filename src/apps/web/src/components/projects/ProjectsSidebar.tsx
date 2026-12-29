@@ -33,6 +33,7 @@ import { getNewProjectPathPreview } from "@t3tools/client-runtime/operations/pro
 import { useNewProject } from "~/hooks/useNewProject";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Button } from "../ui/button";
+import { Spinner } from "../ui/spinner";
 import { Input } from "../ui/input";
 import { Dialog, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "../ui/dialog";
 
@@ -339,13 +340,22 @@ export function ProjectsSidebar({
               {g.items.map((thread) => {
                 const selected = active && scopedThreadKey(active) === keyOf(thread);
                 const disabled = busy || !writable.has(thread.environmentId);
-                const status =
-                  thread.hasPendingApprovals || thread.hasPendingUserInput
-                    ? "Requiere decisión"
+                const needsDecision =
+                  thread.hasPendingApprovals ||
+                  thread.hasPendingUserInput ||
+                  !!thread.pendingSubagentRequest;
+                const working =
+                  !needsDecision &&
+                  ((thread.runningSubagentCount ?? 0) > 0 ||
+                    (thread.runtime?.status === "running" && !thread.blockedOnThreadWait));
+                const status = needsDecision
+                  ? gt`Requiere decisión`
+                  : working
+                    ? gt`Trabajando`
                     : thread.source.tags?.includes("gcode:paused")
-                      ? "En pausa"
-                      : thread.runtime?.status === "running"
-                        ? "En curso"
+                      ? gt`En pausa`
+                      : thread.blockedOnThreadWait
+                        ? gt`En espera`
                         : "";
                 return (
                   <div
@@ -366,11 +376,22 @@ export function ProjectsSidebar({
                           : onSelect(refOf(thread))
                       }
                     >
-                      <TargetIcon className="size-4 shrink-0 text-muted-foreground" />
+                      {working ? (
+                        <Spinner aria-hidden size="md" className="shrink-0" />
+                      ) : (
+                        <TargetIcon className="size-4 shrink-0 text-muted-foreground" />
+                      )}
                       <span className="min-w-0">
                         <span className="block truncate">{thread.title}</span>
                         {status && (
-                          <span className="block text-xs text-muted-foreground">{status}</span>
+                          <span
+                            className={cn(
+                              "block truncate text-xs",
+                              working ? "text-info-foreground" : "text-muted-foreground",
+                            )}
+                          >
+                            {status}
+                          </span>
                         )}
                       </span>
                     </button>

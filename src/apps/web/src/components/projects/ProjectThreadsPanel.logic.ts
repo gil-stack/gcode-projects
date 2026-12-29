@@ -201,7 +201,7 @@ function projectThreadsStatusLabel(
       return mSource(msg("En cola"));
     case "running":
     case "in_progress":
-      return mSource(msg("En curso"));
+      return mSource(msg("Trabajando"));
     case "waiting":
     case "blocked":
       return mSource(msg("En espera"));

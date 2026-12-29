@@ -18,7 +18,7 @@ bash scripts/dev.sh
 
 El preparador descarga la etiqueta, verifica el commit `54edf6af83e72fefa86c2977afdd762b9075101c`, aplica [los cambios de integración](integration.patch) y copia [los módulos nuevos](src) en `work/t3code`. Si esa carpeta ya existe se detiene para proteger tus cambios. Es una copia de desarrollo independiente. El repositorio público solo contiene las modificaciones y las herramientas del piloto.
 
-Abre el enlace local de emparejamiento que imprime el servidor en un perfil de navegador separado. Trátalo como una credencial. En la bienvenida elige **Start without an agent** para entrar sin conectar una cuenta. Usa **Abrir carpeta** para agregar el repositorio de prueba. En **Nuevo proyecto** elige la carpeta, escribe un nombre y selecciona el modelo del arquitecto. Los escenarios de Replay tienen respuestas predeterminadas. La delegación gestionada requiere un proveedor que invoque `delegate_task`.
+Abre el enlace local de emparejamiento que imprime el servidor en un perfil de navegador separado. Trátalo como una credencial. En la bienvenida elige **Start without an agent** para entrar sin conectar una cuenta. Usa **Abrir carpeta** para agregar el repositorio de prueba. En **Nuevo proyecto** elige una carpeta existente o **Carpeta nueva**, escribe un nombre y selecciona el modelo del arquitecto. Los escenarios de Replay tienen respuestas predeterminadas. La delegación gestionada requiere un proveedor que invoque `delegate_task`.
 
 El arranque fija puertos locales mediante un desplazamiento de 462, desactiva la copia inicial y guarda el estado en `work/t3code/.git/gcode-pilot/`. Usa directorios separados para Codex y Claude. No hay aislamiento del sistema operativo. Evita conectar cuentas reales durante las pruebas.
 

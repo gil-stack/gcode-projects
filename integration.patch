@@ -1849,8 +1849,56 @@ index 8999090d..018dfccb 100644
    direction,
    onBackdrop,
  }: {
+diff --git a/apps/web/src/components/ui/select.tsx b/apps/web/src/components/ui/select.tsx
+index 53b5fbc8..2f72481e 100644
+--- a/apps/web/src/components/ui/select.tsx
++++ b/apps/web/src/components/ui/select.tsx
+@@ -114,6 +114,7 @@ function SelectPopup({
+   align = "start",
+   alignOffset = 0,
+   alignItemWithTrigger = true,
++  collisionAvoidance,
+   matchTriggerWidth = true,
+   anchor,
+   ...props
+@@ -122,6 +123,7 @@ function SelectPopup({
+   sideOffset?: SelectPrimitive.Positioner.Props["sideOffset"];
+   align?: SelectPrimitive.Positioner.Props["align"];
+   alignOffset?: SelectPrimitive.Positioner.Props["alignOffset"];
++  collisionAvoidance?: SelectPrimitive.Positioner.Props["collisionAvoidance"];
+   alignItemWithTrigger?: SelectPrimitive.Positioner.Props["alignItemWithTrigger"];
+   matchTriggerWidth?: boolean;
+   anchor?: SelectPrimitive.Positioner.Props["anchor"];
+@@ -132,6 +134,7 @@ function SelectPopup({
+       <SelectPrimitive.Positioner
+         align={align}
+         alignItemWithTrigger={alignItemWithTrigger}
++        collisionAvoidance={collisionAvoidance}
+         alignOffset={alignOffset}
+         anchor={anchor}
+         className="z-[130] select-none"
+diff --git a/apps/web/src/hooks/useNewProject.ts b/apps/web/src/hooks/useNewProject.ts
+index 7a0be621..9646a94d 100644
+--- a/apps/web/src/hooks/useNewProject.ts
++++ b/apps/web/src/hooks/useNewProject.ts
+@@ -76,6 +76,7 @@ export function useNewProject() {
+       readonly environmentId: EnvironmentId;
+       readonly name: string;
+       readonly publishTo: NewProjectPublishTarget | null;
++      readonly onCreated?: (ref: ScopedProjectRef) => void;
+     },
+     openProject: (projectRef: ScopedProjectRef, project: EnvironmentProject) => Promise<void>,
+   ): Promise<boolean> => {
+@@ -123,6 +124,7 @@ export function useNewProject() {
+     }
+
+     const projectRef = scopeProjectRef(input.environmentId, projectId);
++    input.onCreated?.(projectRef);
+     // Wait for the stored project path; drafts use it as their key.
+     const project = await waitForProject(projectRef).catch((error: unknown) => {
+       toastManager.add(
 diff --git a/apps/web/src/i18n/translations/de.json b/apps/web/src/i18n/translations/de.json
-index 7ad901c9..5be5ee37 100644
+index 7ad901c9..f3d2ff44 100644
 --- a/apps/web/src/i18n/translations/de.json
 +++ b/apps/web/src/i18n/translations/de.json
 @@ -4979,8 +4979,8 @@
@@ -1872,7 +1920,7 @@ index 7ad901c9..5be5ee37 100644
    "f38cfff76578bff1": "Meine Projekte finden",
    "1c90379ba4454864": "Auch meine Nutzungsstatistiken dieser Agents anzeigen, wofür ihre Anmeldung gelesen werden kann, um Limits abzufragen",
    "2b05cda909713662": ["Suche nach Projekten in deinem ", { "i": 1, "v": "v" }, "-Verlauf…"],
-@@ -7269,6 +7269,136 @@
+@@ -7269,6 +7269,140 @@
    "02256f26e92f2669": "Hostname des Zertifikats stimmt nicht überein",
    "2e5bc6ed57b6d15a": "Das Zertifikat ist abgelaufen oder noch nicht gültig",
    "b876ee71d05a685c": "Zu viele Weiterleitungen",
@@ -1957,11 +2005,14 @@ index 7ad901c9..5be5ee37 100644
 +  "7e881813d241ece3": "Porcentaje de uso no disponible.",
 +  "7c182abc9c4b2a00": "Sin dato",
 +  "621f53f20eddee4a": "Uso",
++  "0209afb168dc36a8": ["Carpeta nueva · ", ["environment"]],
++  "2d4847d92ac7da21": "Carpeta nueva",
 +  "0bc88051de840cc4": "Archivados",
 +  "bba71efcdc294753": "Fijados",
 +  "e3c8adfb2397434f": "Recientes",
 +  "2297ba01e2853f68": "No se pudo guardar el proyecto. Revisa la conexión y los permisos.",
 +  "46425295124837fd": "Alta recibida. Espera a que se sincronice la lista.",
++  "62edc49caa6f4a10": "No se pudo crear la carpeta.",
 +  "6d96ebbd44041e20": "No se pudo actualizar el proyecto.",
 +  "77f068b2f5b7cea6": "Abrir carpeta",
 +  "6d282d5f09490483": "Buscar proyectos",
@@ -1976,14 +2027,15 @@ index 7ad901c9..5be5ee37 100644
 +  "3f53208883aa2d7b": "Ver activos",
 +  "8086b5a9496f6d0e": "Abre una carpeta para usarla como espacio de trabajo.",
 +  "29e6cd6123853e1c": "Necesitas permisos de escritura para crear proyectos.",
++  "a58e81d945fddd6f": "Carpeta del proyecto",
 +  "7e9b7c077aa1601f": "Nombre del proyecto",
++  "e40c148f97445e15": "Modelo del arquitecto",
++  "2eed4634320b5cce": "Selecciona una carpeta disponible.",
 +  "e58a55f9b6a0e662": "Proyectos",
 +  "c03fb0f6950afc7c": "Nuevo proyecto",
 +  "333bff4541d93669": "Ajustes",
 +  "dd278673ed106eaf": "Abrir carpeta",
-+  "fdaa960c277c4fac": "Carpeta del proyecto",
 +  "f7d2e89e0dcedb8f": "Nombre",
-+  "ac95a5f062e3a872": "Modelo del arquitecto",
 +  "37bfa3b9c2a46663": "No hay modelos disponibles.",
 +  "da483d5837d16fb7": "Crear proyecto",
 +  "2da5006dd91f474e": "Prioridad",
@@ -2009,7 +2061,7 @@ index 7ad901c9..5be5ee37 100644
    "38227f5b6b4c543f": "Diesen Prompt öffnen",
    "167cf684e9d85641": "Er öffnet sich als Entwurf. Nichts läuft, bevor du auf Senden drückst.",
    "7c0f0bd5e505a698": "Diesen Thread öffnen",
-@@ -8132,7 +8262,7 @@
+@@ -8132,7 +8266,7 @@
    "76122d21c4e854f8": "Die ID muss mit einem Buchstaben beginnen und darf danach nur Buchstaben, Ziffern, '-' oder '_' enthalten.",
    "66832a3226e84f55": ["Ein anderer Anbieter verwendet bereits die ID ", ["id"], ". Wähle eine andere."],
    "ec1861cb511607a6": "ChatGPT-Konto hinzufügen",
@@ -2018,7 +2070,7 @@ index 7ad901c9..5be5ee37 100644
    "9c239cd8bbce4799": "Kontoname",
    "e15b371d6fbeeadd": "Wird in der Anbieterliste und der Modellauswahl angezeigt.",
    "47ccc853f0820a36": "z. B. Privat oder Arbeit",
-@@ -8168,7 +8298,7 @@
+@@ -8168,7 +8302,7 @@
    "1b623443ebf74d30": "Anbieter",
    "bb51cc638d157ff8": "Codex CLI",
    "fc4d2ea1ab923309": ["Verwendet die Codex CLI auf ", ["environment"], " und deren Anmeldung."],
@@ -2027,7 +2079,7 @@ index 7ad901c9..5be5ee37 100644
    "8c82b755603a9f0b": "Wie Codex ausgeführt wird",
    "169e08ba80f5ac2b": "Diese Sitzung kann Anbieter anzeigen, aber ihre Einstellungen nicht ändern.",
    "20fb9b2fa519d081": "Bereits hinzugefügt",
-@@ -8252,7 +8382,8 @@
+@@ -8252,7 +8386,8 @@
    "ed11c79aa6b8865d": "Aufwandsanzeige",
    "09e3374ce6e149d0": "Wort (Standard)",
    "45b09710cf223ed7": "Erkannte E-Mail-Adressen, IP-Adressen und API-Schlüssel auf dem Bildschirm ausblenden. Einige Details können sichtbar bleiben. Gesendeter und kopierter Text bleibt unverändert.",
@@ -2037,7 +2089,7 @@ index 7ad901c9..5be5ee37 100644
    "b39959839820cb3f": "LaTeX-Formeln wie $x^2$ oder \\[x^2\\] in Nachrichten und Markdown-Vorschauen setzen. Im Eingabefeld bleibt der TeX-Quelltext bearbeitbar.",
    "fbf55f7b88a7ed01": "Mathe-Darstellung auf Standard zurücksetzen",
    "a81738c75c1f0847": "Übertragungsmodus",
-@@ -8399,8 +8530,8 @@
+@@ -8399,8 +8534,8 @@
    "cd5e05a529847cb4": "Systemeinstellungen konnten nicht geöffnet werden. Versuche „Erlauben“ erneut.",
    "47fc369e9a4a7dd4": "Festplattenvollzugriff",
    "a7d90441942c4c42": ["Cookies von ", ["browser"], " für diesen Import lesen."],
@@ -2048,7 +2100,7 @@ index 7ad901c9..5be5ee37 100644
    "e4955b221bd7c8ed": "Du hast das Profillimit erreicht. Wähle ein vorhandenes Profil für den Import.",
    "85ad4f28189b521f": "Von",
    "d61bde17529b8cf1": "Nach",
-@@ -8421,8 +8552,8 @@
+@@ -8421,8 +8556,8 @@
    "d6d2c6d7f90346d7": [{ "i": 1, "v": "v" }, " zum Importieren beenden"],
    "9570ff190e6d1d9b": [{ "i": 1, "v": "v" }, " ist geöffnet, daher können seine Cookies noch nicht gelesen werden. Beende es und fahre dann fort."],
    "33e46d95a6e43975": "Ich habe es beendet",
@@ -2059,7 +2111,7 @@ index 7ad901c9..5be5ee37 100644
    "defcbc970d66a405": ["Aus ", { "i": 1, "v": "v" }, " importieren"],
    "11b0461e33ff1463": ["Wähle, welche Cookies für ", { "i": 1, "v": "v" }, " importiert werden."],
    "2860d54cde04d33f": "Cookies werden importiert",
-@@ -8447,7 +8578,7 @@
+@@ -8447,7 +8582,7 @@
    "23c1cb8450787fa4": "Änderungen werden vorbereitet…",
    "e5303c69b96c06dc": "Änderungen prüfen",
    "c2ab637b0bf64772": "Verbindung mit deinem Desktop…",
@@ -2068,7 +2120,7 @@ index 7ad901c9..5be5ee37 100644
    "85474a0da7454f91": "Verwende die Tastenkürzel-Einstellungsdatei deines Desktops. Ein eigenes --config oder NIRI_CONFIG kann ihren Ort ändern.",
    "b62fb1454a000d47": "Verwende die Tastenkürzel-Einstellungsdatei deines Desktops. Unter Omarchy verwende deine eigene Bindings-Datei, nicht die Standarddatei.",
    "1fea9b88e86bfcea": ["Sicherung: ", ["path"]],
-@@ -8457,16 +8588,16 @@
+@@ -8457,16 +8592,16 @@
    "256a718904049152": "Tastenkürzel",
    "8e69f303e7e62311": "Drücke dein Tastenkürzel. Esc bricht ab.",
    "8ab8ef3dc5c9ccbe": "Nur diese Änderungen werden gespeichert. Wir behalten eine Sicherung.",
@@ -2088,7 +2140,7 @@ index 7ad901c9..5be5ee37 100644
    "4bf700ad94c0c486": "Ich habe das Tastenkürzel hinzugefügt",
    "d3885b2c71c0cca4": "ChatGPT-Konto wechseln",
    "74f2854431ae48ce": "ChatGPT neu verbinden",
-@@ -8571,7 +8702,7 @@
+@@ -8571,7 +8706,7 @@
    "1f0e37c0f3c68f22": "Enthält die Anmeldung dieses Kontos. Alles andere wird mit dem Konfigurationsordner geteilt.",
    "6e53bf4c35eb194f": ["Angemeldet als ", { "t": "AccountEmail", "i": 1 }],
    "674b98c1dbc67ba1": ["Zuvor angemeldet als ", { "t": "AccountEmail", "i": 1 }],
@@ -2097,7 +2149,7 @@ index 7ad901c9..5be5ee37 100644
    "90f46dbf8782cfde": "Verbinden",
    "90ad13e5c4703e22": "T3 Desktop für automatische Rückkehr verwenden",
    "2f056879bcdd3ef5": "Probleme bei der Anmeldung?",
-@@ -9103,8 +9234,9 @@
+@@ -9103,8 +9238,9 @@
    "82af8a0e0d14fc69": "Benutzerdefinierte Such-URL",
    "31d7676b713825e4": "Setze %s an die Stelle der Suchbegriffe.",
    "a34a786b38317a5a": "Gib eine http- oder https-URL mit %s ein. Bis dahin wird DuckDuckGo verwendet.",
@@ -2109,7 +2161,7 @@ index 7ad901c9..5be5ee37 100644
    "90aa1603550454ad": "Pull Requests in T3 Code öffnen",
    "62017ef7b25bf4cd": "Geräteeinstellungen nicht in allen Umgebungen gespeichert",
    "1fa14cc049b3d8bc": [["environments"], " konnte nicht aktualisiert werden."],
-@@ -9284,7 +9416,7 @@
+@@ -9284,7 +9420,7 @@
    "86f7e91122095bfc": "Entfernen",
    "89da12a8eaf7b246": ["When-Klausel für ", ["command"], " bearbeiten"],
    "23cc5aaa9124554a": "Befehl",
@@ -2118,7 +2170,7 @@ index 7ad901c9..5be5ee37 100644
    "a0fc44bac27fef26": "Suchen",
    "81675c35f60dde97": "Tastenkürzel für neue Tastenzuweisung",
    "4db91e06263028d3": "When-Bedingung für neue Tastenzuweisung bearbeiten",
-@@ -9300,7 +9432,7 @@
+@@ -9300,7 +9436,7 @@
    "7baeba88b961ec4c": "Umgebungsweite Einstellung. Wähle „Alle Projekte“, um sie zu ändern.",
    "ba861fd9cbf4595e": "Verbinde eine Umgebung, um Tastenkürzel zu ändern.",
    "d2579ef5c9a5da83": "Diese Verbindung kann Tastenkürzel anzeigen, aber nicht ändern.",
@@ -2127,7 +2179,7 @@ index 7ad901c9..5be5ee37 100644
    "be1f3ea0fa490562": "Wenn beide Bedingungen zutreffen können, gewinnt die zuletzt passende Zuweisung.",
    "bc73d7a0c9ccc021": "Korrigiere den Ausdruck oben, um visuell weiterzubearbeiten.",
    "7189314b73d9fe61": "Nicht zugewiesen",
-@@ -9327,7 +9459,6 @@
+@@ -9327,7 +9463,6 @@
    "ce10c93218c1a0df": "Eine Thread-Gruppe und ihre Threads in der Farbe des Gruppensymbols einfärben.",
    "76d55f86413808ad": "Gruppenfarbe als Hintergrund",
    "0fe6e693462795bc": "beta thread gruppe tönung farbe hintergrund hervorhebung seitenleiste tint colour background",
@@ -2135,7 +2187,7 @@ index 7ad901c9..5be5ee37 100644
    "49bce89fbd863d75": "Im Infobereich weiterlaufen",
    "53d1365efb943e75": "Teile einen Thread mit einem Gast, der ihn live im Browser verfolgt und Nachrichten sendet, die du genehmigst. Melde dich bei T3 Connect an, um Gastlinks zu nutzen.",
    "8d64869059ad6f90": "Gastlinks",
-@@ -9414,25 +9545,25 @@
+@@ -9414,25 +9549,25 @@
    "0437f14dc850d81d": ["Lastpräferenz für ", ["environment"]],
    "a49a651079f9664d": "Neue Threads in gemeinsamen Projekten starten auf dem Rechner mit der meisten freien CPU und dem meisten freien Speicher, gewichtet nach der Präferenz jedes Rechners.",
    "eee9cceb562f819c": "Diese Einstellung konnte nicht geändert werden.",
@@ -2167,7 +2219,7 @@ index 7ad901c9..5be5ee37 100644
    "be21b2f58d2e4c60": "Header-Name",
    "1894118c5ac15892": "Variablenname",
    "3bcdb4aa83c99ebf": "Wert",
-@@ -9440,7 +9571,7 @@
+@@ -9440,7 +9575,7 @@
    "9d81377ebcc1ad8c": ["Wert von ", ["name"]],
    "305dbd9eab931373": "Header entfernen",
    "a8f1086a51ee475d": "Variable entfernen",
@@ -2176,7 +2228,7 @@ index 7ad901c9..5be5ee37 100644
    "dc634d8a4725cea7": "URL",
    "6447d18e36447191": "Header",
    "9cdd790f59a62a8e": "Umgebungsvariablen",
-@@ -9450,8 +9581,8 @@
+@@ -9450,8 +9585,8 @@
    "8bc4b2121710b2ea": "Client-Registrierung",
    "5f35cdb6701a255d": "Automatisch",
    "503855211a14e0ae": "Manuell",
@@ -2187,7 +2239,7 @@ index 7ad901c9..5be5ee37 100644
    "43c1f0f9ff920a00": "Client-ID",
    "c684ff9c409fc8c0": "Client-Secret",
    "2645be659a9140fb": "Aussteller, falls nicht der des Servers",
-@@ -9486,7 +9617,6 @@
+@@ -9486,7 +9621,6 @@
    "9c44d877725e13a7": "Verbinde dich von deinem Smartphone oder Tablet mit deinem Server.",
    "a70037f5ab490816": [["store"], "-Link"],
    "cdcdc54a444a3636": "Mit der Kamera deines Smartphones scannen.",
@@ -2195,7 +2247,7 @@ index 7ad901c9..5be5ee37 100644
    "8f3543ce0f2efc8f": "Benachrichtigungen erfordern einen unterstützten Browser über HTTPS oder die Desktop-App. Nur Ton ist weiterhin verfügbar.",
    "ef17f1556922239b": "Benachrichtigungen sind in diesem Browser nicht verfügbar. Nur Ton ist weiterhin verfügbar.",
    "9ee6f063bf6f5ed6": "Erlaube Benachrichtigungen in deinen Browser- oder Systemeinstellungen und wähle diese Option dann erneut. Nur Ton ist weiterhin verfügbar.",
-@@ -9780,7 +9910,7 @@
+@@ -9780,7 +9914,7 @@
    "8e728d2eab98cf3d": "Authentifizierung fortsetzen",
    "b21d1ed2a7aa12bc": "Befehl bearbeiten",
    "45f3da96abae2650": "Unter „Nutzung“ anzeigen",
@@ -2204,7 +2256,7 @@ index 7ad901c9..5be5ee37 100644
    "7a011c17a2c1423b": "Schnellmodus",
    "5d6fbee1bb17357c": "Kein Reasoning",
    "e636ebfc847ff8c6": "Dieses Modell ist bereits integriert.",
-@@ -9920,6 +10050,7 @@
+@@ -9920,6 +10054,7 @@
    "8c1ea46356f640a8": "Intervall der Anbieter-Zustandsprüfung verringern",
    "a36126c542953a4f": "Intervall der Anbieter-Zustandsprüfung in Sekunden",
    "0992fd545f355637": "Intervall der Anbieter-Zustandsprüfung erhöhen",
@@ -2212,7 +2264,7 @@ index 7ad901c9..5be5ee37 100644
    "676ecb4db84abd47": ["Verwendet den auf ", ["environment"], " gesetzten CURSOR_API_KEY."],
    "229961ee1c32a532": "Eingeschränkte Berechtigungen",
    "1a0c999db1e9896a": "Anbieter hinzufügen",
-@@ -9933,7 +10064,7 @@
+@@ -9933,7 +10068,7 @@
    "fb86ececef091faa": ["Aktualisiere diese Umgebung, um ", ["name"], " zu verwalten."],
    "558f3f297f08986b": [["name"], " installiert"],
    "0cfa6de6ef93102e": "Prüfe den Befehl unten.",
@@ -2221,7 +2273,7 @@ index 7ad901c9..5be5ee37 100644
    "4737b0dad5c901c7": [["name"], " wird geprüft."],
    "2d2ebf90be26bf17": ["Führt das Installationsprogramm von ", ["vendor"], " aus, das auch dein Shell-Profil ändern kann."],
    "f069a45313594bae": ["Wird auf ", ["environment"], " installiert."],
-@@ -10507,6 +10638,8 @@
+@@ -10507,6 +10642,8 @@
    "ca14743711c0ef6a": "Design-Einstellungen konnten nicht wiederhergestellt werden",
    "6fe6f36c8f891637": "Tage der Inaktivität bis zum automatischen Erledigen",
    "6274c9c302ffafc6": "Seitenleiste",
@@ -2230,7 +2282,7 @@ index 7ad901c9..5be5ee37 100644
    "d3fcfd3978110b84": "Projektgruppierung auf Standard zurücksetzen",
    "dc07aa37cbf0c321": "Projektgruppierung",
    "2d56fec612cd7754": "Projektreihenfolge auf Standard zurücksetzen",
-@@ -10611,11 +10744,11 @@
+@@ -10611,11 +10748,11 @@
    "191fbce0f977ee6b": "App",
    "479399190a553894": "Organisation",
    "515276a96c03e6f4": ["Diese Umgebung wird von ", ["organization"], " verwaltet. Einige Einstellungen und Funktionen folgen deren Richtlinie."],
@@ -2244,7 +2296,7 @@ index 7ad901c9..5be5ee37 100644
    "e39a57514be028e9": "Review",
    "7c0512387c3a42ea": "Stable",
    "3476687eaa175b32": "Nightly",
-@@ -11455,8 +11588,10 @@
+@@ -11455,8 +11592,10 @@
    "7f29049c25857579": ["Abgemeldet von ", ["server"]],
    "50c4ca8304c74866": [["server"], " konnte nicht entfernt werden"],
    "e63d54d19bfab6c5": [["server"], " entfernt"],
@@ -2255,7 +2307,7 @@ index 7ad901c9..5be5ee37 100644
    "68175de4e6df4d1d": [["server"], " entfernen?"],
    "88159ef0732ea254": [["count", "plural", { "one": [["count"], " MCP-Server erfordert Aufmerksamkeit"], "other": [["count"], " MCP-Server erfordern Aufmerksamkeit"] }]],
    "7acaee18e3a7470e": ["Anmeldung für ", ["provider"], " erforderlich"],
-@@ -11468,11 +11603,10 @@
+@@ -11468,11 +11607,10 @@
    "0e3fe0755dea4902": ["Anmeldung erforderlich auf ", ["environment"]],
    "54028c4f8c1efe1e": ["Anmeldung erforderlich auf ", ["count"], " Umgebungen"],
    "6da62d67c035a71b": [["environments"], " konnte nicht geprüft werden"],
@@ -2269,7 +2321,7 @@ index 7ad901c9..5be5ee37 100644
    "62f675cebd956a18": "Deaktiviert",
    "e2ee6e4a9f2bcaaa": "In den Einstellungen deaktiviert. T3 Code ist weiterhin angemeldet.",
    "0462bb0803bc46c8": "Lokal",
-@@ -11500,7 +11634,6 @@
+@@ -11500,7 +11638,6 @@
    "d2186474e9a34805": "Server",
    "e0f1789c4964d62c": "Adresse oder Befehl",
    "ce3e67b64d87bb9c": "Wird abgemeldet …",
@@ -2277,7 +2329,7 @@ index 7ad901c9..5be5ee37 100644
    "7d15dc75ec276b91": "Konfigurationen deiner Agenten werden gelesen …",
    "14f96c8b70800339": "Konfigurationen deiner Agenten konnten nicht gelesen werden",
    "afa0931235ed3081": "Keine MCP-Server gefunden",
-@@ -11713,7 +11846,8 @@
+@@ -11713,7 +11850,8 @@
    "111dbc8f88feacff": "Keine passenden Sprachen.",
    "003aa9115365f752": "Sortieren nach",
    "736406a96ddadcd8": "Nur heruntergeladene",
@@ -2287,7 +2339,7 @@ index 7ad901c9..5be5ee37 100644
    "0b5ab0399461fdbd": "Vorhandenes verwenden",
    "790951b4fc82052f": "Modell testen",
    "a3eda37e8d337ebb": "Sprich einen Satz. Die Bereinigung wird übersprungen, damit du genau siehst, was das Modell gehört hat.",
-@@ -12288,6 +12422,7 @@
+@@ -12288,6 +12426,7 @@
    "d1e37949be64f38d": "Schließen",
    "38f796092bf8ccab": "Schließen",
    "01b207e2441ffb52": "Seitenleiste einblenden",
@@ -2296,7 +2348,7 @@ index 7ad901c9..5be5ee37 100644
    "8f4c3f16439debac": "Seitenleiste umschalten",
    "5e7d5c2a89f66d14": "Ziehen, um die Seitenleiste zu skalieren",
 diff --git a/apps/web/src/i18n/translations/en.json b/apps/web/src/i18n/translations/en.json
-index d25251dd..349a25ea 100644
+index d25251dd..5a28a824 100644
 --- a/apps/web/src/i18n/translations/en.json
 +++ b/apps/web/src/i18n/translations/en.json
 @@ -4315,8 +4315,8 @@
@@ -2318,7 +2370,7 @@ index d25251dd..349a25ea 100644
    "f38cfff76578bff1": "Find my projects",
    "1c90379ba4454864": "Also show my usage stats from these agents, which can read their sign-in to check limits",
    "2b05cda909713662": ["Looking for projects in your ", { "i": 1, "v": "v" }, " history…"],
-@@ -6569,6 +6569,136 @@
+@@ -6569,6 +6569,140 @@
    "02256f26e92f2669": "Certificate hostname mismatch",
    "2e5bc6ed57b6d15a": "Certificate is expired or not yet valid",
    "b876ee71d05a685c": "Too many redirects",
@@ -2403,11 +2455,14 @@ index d25251dd..349a25ea 100644
 +  "7e881813d241ece3": "Porcentaje de uso no disponible.",
 +  "7c182abc9c4b2a00": "Sin dato",
 +  "621f53f20eddee4a": "Uso",
++  "0209afb168dc36a8": ["Carpeta nueva · ", ["environment"]],
++  "2d4847d92ac7da21": "Carpeta nueva",
 +  "0bc88051de840cc4": "Archivados",
 +  "bba71efcdc294753": "Fijados",
 +  "e3c8adfb2397434f": "Recientes",
 +  "2297ba01e2853f68": "No se pudo guardar el proyecto. Revisa la conexión y los permisos.",
 +  "46425295124837fd": "Alta recibida. Espera a que se sincronice la lista.",
++  "62edc49caa6f4a10": "No se pudo crear la carpeta.",
 +  "6d96ebbd44041e20": "No se pudo actualizar el proyecto.",
 +  "77f068b2f5b7cea6": "Abrir carpeta",
 +  "6d282d5f09490483": "Buscar proyectos",
@@ -2422,14 +2477,15 @@ index d25251dd..349a25ea 100644
 +  "3f53208883aa2d7b": "Ver activos",
 +  "8086b5a9496f6d0e": "Abre una carpeta para usarla como espacio de trabajo.",
 +  "29e6cd6123853e1c": "Necesitas permisos de escritura para crear proyectos.",
++  "a58e81d945fddd6f": "Carpeta del proyecto",
 +  "7e9b7c077aa1601f": "Nombre del proyecto",
++  "e40c148f97445e15": "Modelo del arquitecto",
++  "2eed4634320b5cce": "Selecciona una carpeta disponible.",
 +  "e58a55f9b6a0e662": "Proyectos",
 +  "c03fb0f6950afc7c": "Nuevo proyecto",
 +  "333bff4541d93669": "Ajustes",
 +  "dd278673ed106eaf": "Abrir carpeta",
-+  "fdaa960c277c4fac": "Carpeta del proyecto",
 +  "f7d2e89e0dcedb8f": "Nombre",
-+  "ac95a5f062e3a872": "Modelo del arquitecto",
 +  "37bfa3b9c2a46663": "No hay modelos disponibles.",
 +  "da483d5837d16fb7": "Crear proyecto",
 +  "2da5006dd91f474e": "Prioridad",
@@ -2455,7 +2511,7 @@ index d25251dd..349a25ea 100644
    "38227f5b6b4c543f": "Open this prompt",
    "167cf684e9d85641": "It opens as a draft. Nothing runs until you press Send.",
    "7c0f0bd5e505a698": "Open this thread",
-@@ -7360,7 +7490,7 @@
+@@ -7360,7 +7494,7 @@
    "76122d21c4e854f8": "Start the ID with a letter, then use only letters, digits, '-', or '_'.",
    "66832a3226e84f55": ["Another provider already uses the ID ", ["id"], ". Choose a different one."],
    "ec1861cb511607a6": "Add ChatGPT account",
@@ -2464,7 +2520,7 @@ index d25251dd..349a25ea 100644
    "9c239cd8bbce4799": "Account name",
    "e15b371d6fbeeadd": "Shown in the provider list and model picker.",
    "47ccc853f0820a36": "e.g. Personal or Work",
-@@ -7396,7 +7526,7 @@
+@@ -7396,7 +7530,7 @@
    "1b623443ebf74d30": "Provider",
    "bb51cc638d157ff8": "Codex CLI",
    "fc4d2ea1ab923309": ["Uses the Codex CLI on ", ["environment"], " and its sign-in."],
@@ -2473,7 +2529,7 @@ index d25251dd..349a25ea 100644
    "8c82b755603a9f0b": "How to run Codex",
    "169e08ba80f5ac2b": "This session can view providers but can't change their settings.",
    "20fb9b2fa519d081": "Already added",
-@@ -7480,7 +7610,8 @@
+@@ -7480,7 +7614,8 @@
    "ed11c79aa6b8865d": "Effort display",
    "09e3374ce6e149d0": "Word (default)",
    "45b09710cf223ed7": "Hide detected emails, IP addresses and API keys on screen. Some details may still be visible. Sent and copied text stays unchanged.",
@@ -2483,7 +2539,7 @@ index d25251dd..349a25ea 100644
    "b39959839820cb3f": "Typeset LaTeX math, such as $x^2$ or \\[x^2\\], in messages and Markdown previews. The composer keeps TeX source editable.",
    "fbf55f7b88a7ed01": "Reset math rendering to default",
    "a81738c75c1f0847": "Broadcast mode",
-@@ -7627,8 +7758,8 @@
+@@ -7627,8 +7762,8 @@
    "cd5e05a529847cb4": "Could not open System Settings. Try Allow again.",
    "47fc369e9a4a7dd4": "Full Disk Access",
    "a7d90441942c4c42": ["Read ", ["browser"], "'s cookies for this import."],
@@ -2494,7 +2550,7 @@ index d25251dd..349a25ea 100644
    "e4955b221bd7c8ed": "You've reached the profile limit. Choose an existing profile to import into.",
    "85ad4f28189b521f": "From",
    "d61bde17529b8cf1": "Into",
-@@ -7649,8 +7780,8 @@
+@@ -7649,8 +7784,8 @@
    "d6d2c6d7f90346d7": ["Quit ", { "i": 1, "v": "v" }, " to import"],
    "9570ff190e6d1d9b": [{ "i": 1, "v": "v" }, " is open, so its cookies can’t be read yet. Quit it, then continue."],
    "33e46d95a6e43975": "I’ve quit it",
@@ -2505,7 +2561,7 @@ index d25251dd..349a25ea 100644
    "defcbc970d66a405": ["Import from ", { "i": 1, "v": "v" }],
    "11b0461e33ff1463": ["Choose which cookies to import for ", { "i": 1, "v": "v" }, "."],
    "2860d54cde04d33f": "Importing cookies",
-@@ -7675,7 +7806,7 @@
+@@ -7675,7 +7810,7 @@
    "23c1cb8450787fa4": "Preparing changes…",
    "e5303c69b96c06dc": "Review changes",
    "c2ab637b0bf64772": "Connecting to your desktop…",
@@ -2514,7 +2570,7 @@ index d25251dd..349a25ea 100644
    "85474a0da7454f91": "Use your desktop's shortcut settings file. A custom --config or NIRI_CONFIG can change its location.",
    "b62fb1454a000d47": "Use your desktop's shortcut settings file. On Omarchy, use your own bindings file, not its defaults.",
    "1fea9b88e86bfcea": ["Backup: ", ["path"]],
-@@ -7685,16 +7816,16 @@
+@@ -7685,16 +7820,16 @@
    "256a718904049152": "Shortcut",
    "8e69f303e7e62311": "Press your shortcut. Esc cancels.",
    "8ab8ef3dc5c9ccbe": "Only these changes will be saved. We'll keep a backup.",
@@ -2534,7 +2590,7 @@ index d25251dd..349a25ea 100644
    "4bf700ad94c0c486": "I've added the shortcut",
    "d3885b2c71c0cca4": "Switch ChatGPT account",
    "74f2854431ae48ce": "Reconnect ChatGPT",
-@@ -7799,7 +7930,7 @@
+@@ -7799,7 +7934,7 @@
    "1f0e37c0f3c68f22": "Holds this account's sign-in. Everything else is shared with the config folder.",
    "6e53bf4c35eb194f": ["Signed in as ", { "t": "AccountEmail", "i": 1 }],
    "674b98c1dbc67ba1": ["Previously signed in as ", { "t": "AccountEmail", "i": 1 }],
@@ -2543,7 +2599,7 @@ index d25251dd..349a25ea 100644
    "90f46dbf8782cfde": "Connect",
    "90ad13e5c4703e22": "Use T3 desktop for automatic return",
    "2f056879bcdd3ef5": "Having trouble signing in?",
-@@ -8331,8 +8462,9 @@
+@@ -8331,8 +8466,9 @@
    "82af8a0e0d14fc69": "Custom search URL",
    "31d7676b713825e4": "Use %s where the search terms go.",
    "a34a786b38317a5a": "Enter an http or https URL containing %s. Searches use DuckDuckGo until then.",
@@ -2555,7 +2611,7 @@ index d25251dd..349a25ea 100644
    "90aa1603550454ad": "Open pull requests in T3 Code",
    "62017ef7b25bf4cd": "Device settings not saved on all environments",
    "1fa14cc049b3d8bc": ["Could not update ", ["environments"], "."],
-@@ -8512,7 +8644,7 @@
+@@ -8512,7 +8648,7 @@
    "86f7e91122095bfc": "Remove",
    "89da12a8eaf7b246": ["Edit when clause for ", ["command"]],
    "23cc5aaa9124554a": "Command",
@@ -2564,7 +2620,7 @@ index d25251dd..349a25ea 100644
    "a0fc44bac27fef26": "Search",
    "81675c35f60dde97": "Keybinding for new keybinding",
    "4db91e06263028d3": "Edit when clause for new keybinding",
-@@ -8528,7 +8660,7 @@
+@@ -8528,7 +8664,7 @@
    "7baeba88b961ec4c": "Environment-wide setting. Select All projects to change it.",
    "ba861fd9cbf4595e": "Connect an environment to change keybindings.",
    "d2579ef5c9a5da83": "This connection can view keybindings but cannot change them.",
@@ -2573,7 +2629,7 @@ index d25251dd..349a25ea 100644
    "be1f3ea0fa490562": "The most recent matching binding wins when both conditions can apply.",
    "bc73d7a0c9ccc021": "Fix the expression above to continue editing visually.",
    "7189314b73d9fe61": "Unassigned",
-@@ -8555,7 +8687,6 @@
+@@ -8555,7 +8691,6 @@
    "ce10c93218c1a0df": "Tint a thread group and its threads with the group's icon color.",
    "76d55f86413808ad": "Group color background",
    "0fe6e693462795bc": "beta thread group tint colour background highlight sidebar",
@@ -2581,7 +2637,7 @@ index d25251dd..349a25ea 100644
    "49bce89fbd863d75": "Keep running in tray",
    "53d1365efb943e75": "Share a thread with a guest who watches it live in a browser and sends messages you approve. Sign in to T3 Connect to use guest links.",
    "8d64869059ad6f90": "Guest links",
-@@ -8642,25 +8773,25 @@
+@@ -8642,25 +8777,25 @@
    "0437f14dc850d81d": [["environment"], " load preference"],
    "a49a651079f9664d": "New threads in shared projects start on the machine with the most free CPU and memory, weighted by each machine's preference.",
    "eee9cceb562f819c": "Couldn't change this setting.",
@@ -2613,7 +2669,7 @@ index d25251dd..349a25ea 100644
    "be21b2f58d2e4c60": "Header name",
    "1894118c5ac15892": "Variable name",
    "3bcdb4aa83c99ebf": "Value",
-@@ -8668,7 +8799,7 @@
+@@ -8668,7 +8803,7 @@
    "9d81377ebcc1ad8c": ["Value of ", ["name"]],
    "305dbd9eab931373": "Remove header",
    "a8f1086a51ee475d": "Remove variable",
@@ -2622,7 +2678,7 @@ index d25251dd..349a25ea 100644
    "dc634d8a4725cea7": "URL",
    "6447d18e36447191": "Headers",
    "9cdd790f59a62a8e": "Environment variables",
-@@ -8678,8 +8809,8 @@
+@@ -8678,8 +8813,8 @@
    "8bc4b2121710b2ea": "Client registration",
    "5f35cdb6701a255d": "Automatic",
    "503855211a14e0ae": "Manual",
@@ -2633,7 +2689,7 @@ index d25251dd..349a25ea 100644
    "43c1f0f9ff920a00": "Client ID",
    "c684ff9c409fc8c0": "Client secret",
    "2645be659a9140fb": "Issuer, if not the server's own",
-@@ -8714,7 +8845,6 @@
+@@ -8714,7 +8849,6 @@
    "9c44d877725e13a7": "Connect to your server from your phone or tablet.",
    "a70037f5ab490816": [["store"], " link"],
    "cdcdc54a444a3636": "Scan with your phone camera.",
@@ -2641,7 +2697,7 @@ index d25251dd..349a25ea 100644
    "8f3543ce0f2efc8f": "Notifications need a supported browser over HTTPS, or the desktop app. Sound only is still available.",
    "ef17f1556922239b": "Notifications are unavailable in this browser. Sound only is still available.",
    "9ee6f063bf6f5ed6": "Allow notifications in your browser or system settings, then choose this option again. Sound only is still available.",
-@@ -9002,7 +9132,7 @@
+@@ -9002,7 +9136,7 @@
    "8e728d2eab98cf3d": "Continue authentication",
    "b21d1ed2a7aa12bc": "Edit command",
    "45f3da96abae2650": "Show in Usage",
@@ -2650,7 +2706,7 @@ index d25251dd..349a25ea 100644
    "7a011c17a2c1423b": "Fast mode",
    "5d6fbee1bb17357c": "No reasoning",
    "e636ebfc847ff8c6": "That model is already built in.",
-@@ -9142,6 +9272,7 @@
+@@ -9142,6 +9276,7 @@
    "8c1ea46356f640a8": "Decrease provider health check interval",
    "a36126c542953a4f": "Provider health check interval in seconds",
    "0992fd545f355637": "Increase provider health check interval",
@@ -2658,7 +2714,7 @@ index d25251dd..349a25ea 100644
    "676ecb4db84abd47": ["Uses the CURSOR_API_KEY set on ", ["environment"], "."],
    "229961ee1c32a532": "Limited permissions",
    "1a0c999db1e9896a": "Add provider",
-@@ -9155,7 +9286,7 @@
+@@ -9155,7 +9290,7 @@
    "fb86ececef091faa": ["Update this environment to manage ", ["name"], "."],
    "558f3f297f08986b": ["Installed ", ["name"]],
    "0cfa6de6ef93102e": "Check the command below.",
@@ -2667,7 +2723,7 @@ index d25251dd..349a25ea 100644
    "4737b0dad5c901c7": ["Checking ", ["name"], "."],
    "2d2ebf90be26bf17": ["Runs ", ["vendor"], "'s installer, which may also change your shell profile."],
    "f069a45313594bae": ["Installs on ", ["environment"], "."],
-@@ -9729,6 +9860,8 @@
+@@ -9729,6 +9864,8 @@
    "ca14743711c0ef6a": "Couldn’t restore theme settings",
    "6fe6f36c8f891637": "Days of inactivity before auto-settle",
    "6274c9c302ffafc6": "Sidebar",
@@ -2676,7 +2732,7 @@ index d25251dd..349a25ea 100644
    "d3fcfd3978110b84": "Reset project grouping to default",
    "dc07aa37cbf0c321": "Project grouping",
    "2d56fec612cd7754": "Reset project order to default",
-@@ -9833,11 +9966,11 @@
+@@ -9833,11 +9970,11 @@
    "191fbce0f977ee6b": "App",
    "479399190a553894": "Organization",
    "515276a96c03e6f4": ["This environment is managed by ", ["organization"], ". Some settings and features follow its policy."],
@@ -2690,7 +2746,7 @@ index d25251dd..349a25ea 100644
    "e39a57514be028e9": "Review",
    "7c0512387c3a42ea": "Stable",
    "3476687eaa175b32": "Nightly",
-@@ -10671,8 +10804,10 @@
+@@ -10671,8 +10808,10 @@
    "7f29049c25857579": ["Signed out of ", ["server"]],
    "50c4ca8304c74866": ["Couldn't remove ", ["server"]],
    "e63d54d19bfab6c5": ["Removed ", ["server"]],
@@ -2701,7 +2757,7 @@ index d25251dd..349a25ea 100644
    "68175de4e6df4d1d": ["Remove ", ["server"], "?"],
    "88159ef0732ea254": [["count", "plural", { "one": [["count"], " MCP server needs attention"], "other": [["count"], " MCP servers need attention"] }]],
    "7acaee18e3a7470e": [["provider"], " needs a sign-in"],
-@@ -10684,11 +10819,10 @@
+@@ -10684,11 +10823,10 @@
    "0e3fe0755dea4902": ["Needs sign-in on ", ["environment"]],
    "54028c4f8c1efe1e": ["Needs sign-in on ", ["count"], " environments"],
    "6da62d67c035a71b": ["Couldn't check ", ["environments"]],
@@ -2715,7 +2771,7 @@ index d25251dd..349a25ea 100644
    "62f675cebd956a18": "Turned off",
    "e2ee6e4a9f2bcaaa": "Turned off in settings. T3 Code still holds its sign-in.",
    "0462bb0803bc46c8": "Local",
-@@ -10716,7 +10850,6 @@
+@@ -10716,7 +10854,6 @@
    "d2186474e9a34805": "Server",
    "e0f1789c4964d62c": "Address or command",
    "ce3e67b64d87bb9c": "Signing out…",
@@ -2723,7 +2779,7 @@ index d25251dd..349a25ea 100644
    "7d15dc75ec276b91": "Reading your agents' configs…",
    "14f96c8b70800339": "Couldn't read your agents' configs",
    "afa0931235ed3081": "No MCP servers found",
-@@ -10929,7 +11062,8 @@
+@@ -10929,7 +11066,8 @@
    "111dbc8f88feacff": "No languages match.",
    "003aa9115365f752": "Sort by",
    "736406a96ddadcd8": "Downloaded only",
@@ -2733,7 +2789,7 @@ index d25251dd..349a25ea 100644
    "0b5ab0399461fdbd": "Use existing",
    "790951b4fc82052f": "Test model",
    "a3eda37e8d337ebb": "Say a sentence. Cleanup is skipped, so you see exactly what the model heard.",
-@@ -11504,6 +11638,7 @@
+@@ -11504,6 +11642,7 @@
    "d1e37949be64f38d": "Close",
    "38f796092bf8ccab": "Close",
    "01b207e2441ffb52": "Show sidebar",
@@ -2742,7 +2798,7 @@ index d25251dd..349a25ea 100644
    "8f4c3f16439debac": "Toggle Sidebar",
    "5e7d5c2a89f66d14": "Drag to resize sidebar",
 diff --git a/apps/web/src/i18n/translations/es.json b/apps/web/src/i18n/translations/es.json
-index 7ba40884..5b958aa5 100644
+index 7ba40884..e97906bc 100644
 --- a/apps/web/src/i18n/translations/es.json
 +++ b/apps/web/src/i18n/translations/es.json
 @@ -4809,8 +4809,8 @@
@@ -2764,7 +2820,7 @@ index 7ba40884..5b958aa5 100644
    "f38cfff76578bff1": "Buscar mis proyectos",
    "1c90379ba4454864": "Mostrar también mis estadísticas de uso de estos agentes, lo que puede leer su inicio de sesión para consultar límites",
    "2b05cda909713662": ["Buscando proyectos en tu historial de ", { "i": 1, "v": "v" }, "…"],
-@@ -7077,6 +7077,136 @@
+@@ -7077,6 +7077,140 @@
    "02256f26e92f2669": "El nombre de host del certificado no coincide",
    "2e5bc6ed57b6d15a": "El certificado caducó o aún no es válido",
    "b876ee71d05a685c": "Demasiadas redirecciones",
@@ -2849,11 +2905,14 @@ index 7ba40884..5b958aa5 100644
 +  "7e881813d241ece3": "Porcentaje de uso no disponible.",
 +  "7c182abc9c4b2a00": "Sin dato",
 +  "621f53f20eddee4a": "Uso",
++  "0209afb168dc36a8": ["Carpeta nueva · ", ["environment"]],
++  "2d4847d92ac7da21": "Carpeta nueva",
 +  "0bc88051de840cc4": "Archivados",
 +  "bba71efcdc294753": "Fijados",
 +  "e3c8adfb2397434f": "Recientes",
 +  "2297ba01e2853f68": "No se pudo guardar el proyecto. Revisa la conexión y los permisos.",
 +  "46425295124837fd": "Alta recibida. Espera a que se sincronice la lista.",
++  "62edc49caa6f4a10": "No se pudo crear la carpeta.",
 +  "6d96ebbd44041e20": "No se pudo actualizar el proyecto.",
 +  "77f068b2f5b7cea6": "Abrir carpeta",
 +  "6d282d5f09490483": "Buscar proyectos",
@@ -2868,14 +2927,15 @@ index 7ba40884..5b958aa5 100644
 +  "3f53208883aa2d7b": "Ver activos",
 +  "8086b5a9496f6d0e": "Abre una carpeta para usarla como espacio de trabajo.",
 +  "29e6cd6123853e1c": "Necesitas permisos de escritura para crear proyectos.",
++  "a58e81d945fddd6f": "Carpeta del proyecto",
 +  "7e9b7c077aa1601f": "Nombre del proyecto",
++  "e40c148f97445e15": "Modelo del arquitecto",
++  "2eed4634320b5cce": "Selecciona una carpeta disponible.",
 +  "e58a55f9b6a0e662": "Proyectos",
 +  "c03fb0f6950afc7c": "Nuevo proyecto",
 +  "333bff4541d93669": "Ajustes",
 +  "dd278673ed106eaf": "Abrir carpeta",
-+  "fdaa960c277c4fac": "Carpeta del proyecto",
 +  "f7d2e89e0dcedb8f": "Nombre",
-+  "ac95a5f062e3a872": "Modelo del arquitecto",
 +  "37bfa3b9c2a46663": "No hay modelos disponibles.",
 +  "da483d5837d16fb7": "Crear proyecto",
 +  "2da5006dd91f474e": "Prioridad",
@@ -2901,7 +2961,7 @@ index 7ba40884..5b958aa5 100644
    "38227f5b6b4c543f": "Abrir este prompt",
    "167cf684e9d85641": "Se abre como borrador. No se ejecuta nada hasta que pulses Enviar.",
    "7c0f0bd5e505a698": "Abrir este hilo",
-@@ -7891,7 +8021,7 @@
+@@ -7891,7 +8025,7 @@
    "76122d21c4e854f8": "El ID debe empezar por una letra y usar solo letras, dígitos, '-' o '_'.",
    "66832a3226e84f55": ["Otro proveedor ya usa el ID ", ["id"], ". Elige uno distinto."],
    "ec1861cb511607a6": "Añadir cuenta de ChatGPT",
@@ -2910,7 +2970,7 @@ index 7ba40884..5b958aa5 100644
    "9c239cd8bbce4799": "Nombre de la cuenta",
    "e15b371d6fbeeadd": "Se muestra en la lista de proveedores y en el selector de modelos.",
    "47ccc853f0820a36": "p. ej., Personal o Trabajo",
-@@ -7927,7 +8057,7 @@
+@@ -7927,7 +8061,7 @@
    "1b623443ebf74d30": "Proveedor",
    "bb51cc638d157ff8": "CLI de Codex",
    "fc4d2ea1ab923309": ["Usa la CLI de Codex de ", ["environment"], " y su inicio de sesión."],
@@ -2919,7 +2979,7 @@ index 7ba40884..5b958aa5 100644
    "8c82b755603a9f0b": "Cómo ejecutar Codex",
    "169e08ba80f5ac2b": "Esta sesión puede ver los proveedores, pero no cambiar sus ajustes.",
    "20fb9b2fa519d081": "Ya añadido",
-@@ -8011,7 +8141,8 @@
+@@ -8011,7 +8145,8 @@
    "ed11c79aa6b8865d": "Visualización del esfuerzo",
    "09e3374ce6e149d0": "Palabra (predeterminado)",
    "45b09710cf223ed7": "Oculta en pantalla los correos electrónicos, las direcciones IP y las claves de API que se detecten. Algunos datos podrían seguir visibles. El texto enviado y copiado no cambia.",
@@ -2929,7 +2989,7 @@ index 7ba40884..5b958aa5 100644
    "b39959839820cb3f": "Compone matemáticas LaTeX, como $x^2$ o \\[x^2\\], en los mensajes y las vistas previas de Markdown. El cuadro de mensaje mantiene editable el código TeX.",
    "fbf55f7b88a7ed01": "Restablecer el renderizado matemático al valor predeterminado",
    "a81738c75c1f0847": "Modo de transmisión",
-@@ -8158,8 +8289,8 @@
+@@ -8158,8 +8293,8 @@
    "cd5e05a529847cb4": "No se pudo abrir Ajustes del Sistema. Vuelve a intentar Permitir.",
    "47fc369e9a4a7dd4": "Acceso total al disco",
    "a7d90441942c4c42": ["Leer las cookies de ", ["browser"], " para esta importación."],
@@ -2940,7 +3000,7 @@ index 7ba40884..5b958aa5 100644
    "e4955b221bd7c8ed": "Has alcanzado el límite de perfiles. Elige un perfil existente en el que importar.",
    "85ad4f28189b521f": "De",
    "d61bde17529b8cf1": "A",
-@@ -8180,8 +8311,8 @@
+@@ -8180,8 +8315,8 @@
    "d6d2c6d7f90346d7": ["Cierra ", { "i": 1, "v": "v" }, " para importar"],
    "9570ff190e6d1d9b": [{ "i": 1, "v": "v" }, " está abierto, así que aún no se pueden leer sus cookies. Ciérralo y continúa."],
    "33e46d95a6e43975": "Ya lo he cerrado",
@@ -2951,7 +3011,7 @@ index 7ba40884..5b958aa5 100644
    "defcbc970d66a405": ["Importar de ", { "i": 1, "v": "v" }],
    "11b0461e33ff1463": ["Elige qué cookies importar para ", { "i": 1, "v": "v" }, "."],
    "2860d54cde04d33f": "Importando cookies",
-@@ -8206,7 +8337,7 @@
+@@ -8206,7 +8341,7 @@
    "23c1cb8450787fa4": "Preparando los cambios…",
    "e5303c69b96c06dc": "Revisar cambios",
    "c2ab637b0bf64772": "Conectando con tu escritorio…",
@@ -2960,7 +3020,7 @@ index 7ba40884..5b958aa5 100644
    "85474a0da7454f91": "Usa el archivo de ajustes de atajos de tu escritorio. Un --config personalizado o NIRI_CONFIG puede cambiar su ubicación.",
    "b62fb1454a000d47": "Usa el archivo de ajustes de atajos de tu escritorio. En Omarchy, usa tu propio archivo de bindings, no el predeterminado.",
    "1fea9b88e86bfcea": ["Copia de seguridad: ", ["path"]],
-@@ -8216,16 +8347,16 @@
+@@ -8216,16 +8351,16 @@
    "256a718904049152": "Atajo",
    "8e69f303e7e62311": "Pulsa tu atajo. Esc cancela.",
    "8ab8ef3dc5c9ccbe": "Solo se guardarán estos cambios. Guardaremos una copia de seguridad.",
@@ -2980,7 +3040,7 @@ index 7ba40884..5b958aa5 100644
    "4bf700ad94c0c486": "Ya he añadido el atajo",
    "d3885b2c71c0cca4": "Cambiar de cuenta de ChatGPT",
    "74f2854431ae48ce": "Volver a conectar ChatGPT",
-@@ -8330,7 +8461,7 @@
+@@ -8330,7 +8465,7 @@
    "1f0e37c0f3c68f22": "Contiene el inicio de sesión de esta cuenta. Todo lo demás se comparte con la carpeta de configuración.",
    "6e53bf4c35eb194f": ["Sesión iniciada como ", { "t": "AccountEmail", "i": 1 }],
    "674b98c1dbc67ba1": ["Última sesión iniciada como ", { "t": "AccountEmail", "i": 1 }],
@@ -2989,7 +3049,7 @@ index 7ba40884..5b958aa5 100644
    "90f46dbf8782cfde": "Conectar",
    "90ad13e5c4703e22": "Usa T3 para escritorio para volver automáticamente",
    "2f056879bcdd3ef5": "¿Problemas para iniciar sesión?",
-@@ -8862,8 +8993,9 @@
+@@ -8862,8 +8997,9 @@
    "82af8a0e0d14fc69": "URL de búsqueda personalizada",
    "31d7676b713825e4": "Usa %s donde van los términos de búsqueda.",
    "a34a786b38317a5a": "Introduce una URL http o https que contenga %s. Hasta entonces, las búsquedas usan DuckDuckGo.",
@@ -3001,7 +3061,7 @@ index 7ba40884..5b958aa5 100644
    "90aa1603550454ad": "Abrir pull requests en T3 Code",
    "62017ef7b25bf4cd": "Los ajustes de dispositivos no se guardaron en todos los entornos",
    "1fa14cc049b3d8bc": ["No se pudo actualizar ", ["environments"], "."],
-@@ -9043,7 +9175,7 @@
+@@ -9043,7 +9179,7 @@
    "86f7e91122095bfc": "Quitar",
    "89da12a8eaf7b246": ["Editar cláusula when de ", ["command"]],
    "23cc5aaa9124554a": "Comando",
@@ -3010,7 +3070,7 @@ index 7ba40884..5b958aa5 100644
    "a0fc44bac27fef26": "Buscar",
    "81675c35f60dde97": "Atajo de teclado del nuevo atajo",
    "4db91e06263028d3": "Editar la cláusula when del nuevo atajo de teclado",
-@@ -9059,7 +9191,7 @@
+@@ -9059,7 +9195,7 @@
    "7baeba88b961ec4c": "Ajuste de todo el entorno. Selecciona Todos los proyectos para cambiarlo.",
    "ba861fd9cbf4595e": "Conecta un entorno para cambiar los atajos de teclado.",
    "d2579ef5c9a5da83": "Esta conexión puede ver los atajos de teclado, pero no cambiarlos.",
@@ -3019,7 +3079,7 @@ index 7ba40884..5b958aa5 100644
    "be1f3ea0fa490562": "Si ambas condiciones pueden aplicarse, gana el atajo coincidente más reciente.",
    "bc73d7a0c9ccc021": "Corrige la expresión de arriba para seguir editando visualmente.",
    "7189314b73d9fe61": "Sin asignar",
-@@ -9086,7 +9218,6 @@
+@@ -9086,7 +9222,6 @@
    "ce10c93218c1a0df": "Tiñe un grupo de hilos y sus hilos con el color del icono del grupo.",
    "76d55f86413808ad": "Fondo con el color del grupo",
    "0fe6e693462795bc": "beta grupo hilos tinte color fondo resaltar barra lateral tint colour background",
@@ -3027,7 +3087,7 @@ index 7ba40884..5b958aa5 100644
    "49bce89fbd863d75": "Seguir ejecutándose en la bandeja",
    "53d1365efb943e75": "Comparte un hilo con un invitado que lo ve en directo en un navegador y envía mensajes que tú apruebas. Inicia sesión en T3 Connect para usar enlaces de invitado.",
    "8d64869059ad6f90": "Enlaces de invitado",
-@@ -9173,25 +9304,25 @@
+@@ -9173,25 +9308,25 @@
    "0437f14dc850d81d": ["Preferencia de carga de ", ["environment"]],
    "a49a651079f9664d": "Los nuevos hilos de los proyectos compartidos empiezan en la máquina con más CPU y memoria libres, ponderado por la preferencia de cada máquina.",
    "eee9cceb562f819c": "No se pudo cambiar este ajuste.",
@@ -3059,7 +3119,7 @@ index 7ba40884..5b958aa5 100644
    "be21b2f58d2e4c60": "Nombre del encabezado",
    "1894118c5ac15892": "Nombre de la variable",
    "3bcdb4aa83c99ebf": "Valor",
-@@ -9199,7 +9330,7 @@
+@@ -9199,7 +9334,7 @@
    "9d81377ebcc1ad8c": ["Valor de ", ["name"]],
    "305dbd9eab931373": "Quitar encabezado",
    "a8f1086a51ee475d": "Quitar variable",
@@ -3068,7 +3128,7 @@ index 7ba40884..5b958aa5 100644
    "dc634d8a4725cea7": "URL",
    "6447d18e36447191": "Encabezados",
    "9cdd790f59a62a8e": "Variables de entorno",
-@@ -9209,8 +9340,8 @@
+@@ -9209,8 +9344,8 @@
    "8bc4b2121710b2ea": "Registro del cliente",
    "5f35cdb6701a255d": "Automático",
    "503855211a14e0ae": "Manual",
@@ -3079,7 +3139,7 @@ index 7ba40884..5b958aa5 100644
    "43c1f0f9ff920a00": "ID de cliente",
    "c684ff9c409fc8c0": "Secreto de cliente",
    "2645be659a9140fb": "Emisor, si no es el del servidor",
-@@ -9245,7 +9376,6 @@
+@@ -9245,7 +9380,6 @@
    "9c44d877725e13a7": "Conéctate a tu servidor desde el teléfono o la tableta.",
    "a70037f5ab490816": ["Enlace de ", ["store"]],
    "cdcdc54a444a3636": "Escanéalo con la cámara del teléfono.",
@@ -3087,7 +3147,7 @@ index 7ba40884..5b958aa5 100644
    "8f3543ce0f2efc8f": "Las notificaciones requieren un navegador compatible con HTTPS, o la app de escritorio. Solo sonido sigue disponible.",
    "ef17f1556922239b": "Las notificaciones no están disponibles en este navegador. Solo sonido sigue disponible.",
    "9ee6f063bf6f5ed6": "Permite las notificaciones en los ajustes del navegador o del sistema y vuelve a elegir esta opción. Solo sonido sigue disponible.",
-@@ -9533,7 +9663,7 @@
+@@ -9533,7 +9667,7 @@
    "8e728d2eab98cf3d": "Continuar autenticación",
    "b21d1ed2a7aa12bc": "Editar comando",
    "45f3da96abae2650": "Mostrar en Uso",
@@ -3096,7 +3156,7 @@ index 7ba40884..5b958aa5 100644
    "7a011c17a2c1423b": "Modo rápido",
    "5d6fbee1bb17357c": "Sin razonamiento",
    "e636ebfc847ff8c6": "Ese modelo ya está integrado.",
-@@ -9673,6 +9803,7 @@
+@@ -9673,6 +9807,7 @@
    "8c1ea46356f640a8": "Reducir el intervalo de comprobación de estado de proveedores",
    "a36126c542953a4f": "Intervalo de comprobación de estado de proveedores en segundos",
    "0992fd545f355637": "Aumentar el intervalo de comprobación de estado de proveedores",
@@ -3104,7 +3164,7 @@ index 7ba40884..5b958aa5 100644
    "676ecb4db84abd47": ["Usa la CURSOR_API_KEY definida en ", ["environment"], "."],
    "229961ee1c32a532": "Permisos limitados",
    "1a0c999db1e9896a": "Añadir proveedor",
-@@ -9686,7 +9817,7 @@
+@@ -9686,7 +9821,7 @@
    "fb86ececef091faa": ["Actualiza este entorno para gestionar ", ["name"], "."],
    "558f3f297f08986b": [["name"], " instalado"],
    "0cfa6de6ef93102e": "Revisa el comando de abajo.",
@@ -3113,7 +3173,7 @@ index 7ba40884..5b958aa5 100644
    "4737b0dad5c901c7": ["Comprobando ", ["name"], "."],
    "2d2ebf90be26bf17": ["Ejecuta el instalador de ", ["vendor"], ", que también puede modificar tu perfil de shell."],
    "f069a45313594bae": ["Se instala en ", ["environment"], "."],
-@@ -10260,6 +10391,8 @@
+@@ -10260,6 +10395,8 @@
    "ca14743711c0ef6a": "No se pudieron restaurar los ajustes del tema",
    "6fe6f36c8f891637": "Días de inactividad antes de resolver automáticamente",
    "6274c9c302ffafc6": "Barra lateral",
@@ -3122,7 +3182,7 @@ index 7ba40884..5b958aa5 100644
    "d3fcfd3978110b84": "Restablecer la agrupación de proyectos al valor predeterminado",
    "dc07aa37cbf0c321": "Agrupación de proyectos",
    "2d56fec612cd7754": "Restablecer el orden de proyectos al valor predeterminado",
-@@ -10364,11 +10497,11 @@
+@@ -10364,11 +10501,11 @@
    "191fbce0f977ee6b": "App",
    "479399190a553894": "Organización",
    "515276a96c03e6f4": ["Este entorno lo gestiona ", ["organization"], ". Algunos ajustes y funciones siguen su política."],
@@ -3136,7 +3196,7 @@ index 7ba40884..5b958aa5 100644
    "e39a57514be028e9": "Revisar",
    "7c0512387c3a42ea": "Estable",
    "3476687eaa175b32": "Nightly",
-@@ -11201,8 +11334,10 @@
+@@ -11201,8 +11338,10 @@
    "7f29049c25857579": ["Sesión cerrada en ", ["server"]],
    "50c4ca8304c74866": ["No se pudo quitar ", ["server"]],
    "e63d54d19bfab6c5": [["server"], " quitado"],
@@ -3147,7 +3207,7 @@ index 7ba40884..5b958aa5 100644
    "68175de4e6df4d1d": ["¿Quitar ", ["server"], "?"],
    "88159ef0732ea254": [["count", "plural", { "one": [["count"], " servidor MCP requiere atención"], "other": [["count"], " servidores MCP requieren atención"] }]],
    "7acaee18e3a7470e": [["provider"], " requiere iniciar sesión"],
-@@ -11214,11 +11349,10 @@
+@@ -11214,11 +11353,10 @@
    "0e3fe0755dea4902": ["Requiere inicio de sesión en ", ["environment"]],
    "54028c4f8c1efe1e": ["Requiere inicio de sesión en ", ["count"], " entornos"],
    "6da62d67c035a71b": ["No se pudo comprobar ", ["environments"]],
@@ -3161,7 +3221,7 @@ index 7ba40884..5b958aa5 100644
    "62f675cebd956a18": "Desactivado",
    "e2ee6e4a9f2bcaaa": "Desactivado en la configuración. T3 Code mantiene su inicio de sesión.",
    "0462bb0803bc46c8": "Local",
-@@ -11246,7 +11380,6 @@
+@@ -11246,7 +11384,6 @@
    "d2186474e9a34805": "Servidor",
    "e0f1789c4964d62c": "Dirección o comando",
    "ce3e67b64d87bb9c": "Cerrando sesión…",
@@ -3169,7 +3229,7 @@ index 7ba40884..5b958aa5 100644
    "7d15dc75ec276b91": "Leyendo las configuraciones de tus agentes…",
    "14f96c8b70800339": "No se pudieron leer las configuraciones de tus agentes",
    "afa0931235ed3081": "No se encontraron servidores MCP",
-@@ -11459,7 +11592,8 @@
+@@ -11459,7 +11596,8 @@
    "111dbc8f88feacff": "Ningún idioma coincide.",
    "003aa9115365f752": "Ordenar por",
    "736406a96ddadcd8": "Solo descargados",
@@ -3179,7 +3239,7 @@ index 7ba40884..5b958aa5 100644
    "0b5ab0399461fdbd": "Usar existente",
    "790951b4fc82052f": "Probar modelo",
    "a3eda37e8d337ebb": "Di una frase. Se omite la limpieza, así que ves exactamente lo que oyó el modelo.",
-@@ -12034,6 +12168,7 @@
+@@ -12034,6 +12172,7 @@
    "d1e37949be64f38d": "Cerrar",
    "38f796092bf8ccab": "Cerrar",
    "01b207e2441ffb52": "Mostrar barra lateral",
@@ -3188,7 +3248,7 @@ index 7ba40884..5b958aa5 100644
    "8f4c3f16439debac": "Alternar barra lateral",
    "5e7d5c2a89f66d14": "Arrastra para cambiar el tamaño de la barra lateral",
 diff --git a/apps/web/src/i18n/translations/fr.json b/apps/web/src/i18n/translations/fr.json
-index 5f2136e8..40163b4b 100644
+index 5f2136e8..6c29d5ca 100644
 --- a/apps/web/src/i18n/translations/fr.json
 +++ b/apps/web/src/i18n/translations/fr.json
 @@ -4840,8 +4840,8 @@
@@ -3210,7 +3270,7 @@ index 5f2136e8..40163b4b 100644
    "f38cfff76578bff1": "Trouver mes projets",
    "1c90379ba4454864": "Afficher aussi mes statistiques d’utilisation de ces agents, ce qui peut lire leur connexion pour vérifier les limites",
    "2b05cda909713662": ["Recherche de projets dans votre historique ", { "i": 1, "v": "v" }, "…"],
-@@ -7118,6 +7118,136 @@
+@@ -7118,6 +7118,140 @@
    "02256f26e92f2669": "Le nom d’hôte du certificat ne correspond pas",
    "2e5bc6ed57b6d15a": "Le certificat a expiré ou n’est pas encore valide",
    "b876ee71d05a685c": "Trop de redirections",
@@ -3295,11 +3355,14 @@ index 5f2136e8..40163b4b 100644
 +  "7e881813d241ece3": "Porcentaje de uso no disponible.",
 +  "7c182abc9c4b2a00": "Sin dato",
 +  "621f53f20eddee4a": "Uso",
++  "0209afb168dc36a8": ["Carpeta nueva · ", ["environment"]],
++  "2d4847d92ac7da21": "Carpeta nueva",
 +  "0bc88051de840cc4": "Archivados",
 +  "bba71efcdc294753": "Fijados",
 +  "e3c8adfb2397434f": "Recientes",
 +  "2297ba01e2853f68": "No se pudo guardar el proyecto. Revisa la conexión y los permisos.",
 +  "46425295124837fd": "Alta recibida. Espera a que se sincronice la lista.",
++  "62edc49caa6f4a10": "No se pudo crear la carpeta.",
 +  "6d96ebbd44041e20": "No se pudo actualizar el proyecto.",
 +  "77f068b2f5b7cea6": "Abrir carpeta",
 +  "6d282d5f09490483": "Buscar proyectos",
@@ -3314,14 +3377,15 @@ index 5f2136e8..40163b4b 100644
 +  "3f53208883aa2d7b": "Ver activos",
 +  "8086b5a9496f6d0e": "Abre una carpeta para usarla como espacio de trabajo.",
 +  "29e6cd6123853e1c": "Necesitas permisos de escritura para crear proyectos.",
++  "a58e81d945fddd6f": "Carpeta del proyecto",
 +  "7e9b7c077aa1601f": "Nombre del proyecto",
++  "e40c148f97445e15": "Modelo del arquitecto",
++  "2eed4634320b5cce": "Selecciona una carpeta disponible.",
 +  "e58a55f9b6a0e662": "Proyectos",
 +  "c03fb0f6950afc7c": "Nuevo proyecto",
 +  "333bff4541d93669": "Ajustes",
 +  "dd278673ed106eaf": "Abrir carpeta",
-+  "fdaa960c277c4fac": "Carpeta del proyecto",
 +  "f7d2e89e0dcedb8f": "Nombre",
-+  "ac95a5f062e3a872": "Modelo del arquitecto",
 +  "37bfa3b9c2a46663": "No hay modelos disponibles.",
 +  "da483d5837d16fb7": "Crear proyecto",
 +  "2da5006dd91f474e": "Prioridad",
@@ -3347,7 +3411,7 @@ index 5f2136e8..40163b4b 100644
    "38227f5b6b4c543f": "Ouvrir ce prompt",
    "167cf684e9d85641": "Il s’ouvre en brouillon. Rien ne s’exécute tant que vous n’appuyez pas sur Envoyer.",
    "7c0f0bd5e505a698": "Ouvrir ce fil",
-@@ -7943,7 +8073,7 @@
+@@ -7943,7 +8077,7 @@
    "76122d21c4e854f8": "L’ID doit commencer par une lettre et ne contenir que des lettres, des chiffres, '-' ou '_'.",
    "66832a3226e84f55": ["Un autre fournisseur utilise déjà l’ID ", ["id"], ". Choisissez-en un autre."],
    "ec1861cb511607a6": "Ajouter un compte ChatGPT",
@@ -3356,7 +3420,7 @@ index 5f2136e8..40163b4b 100644
    "9c239cd8bbce4799": "Nom du compte",
    "e15b371d6fbeeadd": "Affiché dans la liste des fournisseurs et dans le sélecteur de modèle.",
    "47ccc853f0820a36": "ex. Personnel ou Travail",
-@@ -7979,7 +8109,7 @@
+@@ -7979,7 +8113,7 @@
    "1b623443ebf74d30": "Fournisseur",
    "bb51cc638d157ff8": "CLI Codex",
    "fc4d2ea1ab923309": ["Utilise la CLI Codex installée sur ", ["environment"], " et sa connexion."],
@@ -3365,7 +3429,7 @@ index 5f2136e8..40163b4b 100644
    "8c82b755603a9f0b": "Comment exécuter Codex",
    "169e08ba80f5ac2b": "Cette session peut afficher les fournisseurs, mais pas modifier leurs paramètres.",
    "20fb9b2fa519d081": "Déjà ajouté",
-@@ -8063,7 +8193,8 @@
+@@ -8063,7 +8197,8 @@
    "ed11c79aa6b8865d": "Affichage de l’effort",
    "09e3374ce6e149d0": "Mot (par défaut)",
    "45b09710cf223ed7": "Masquer à l’écran les adresses e-mail, les adresses IP et les clés API détectées. Certaines informations peuvent rester visibles. Le texte envoyé et copié reste inchangé.",
@@ -3375,7 +3439,7 @@ index 5f2136e8..40163b4b 100644
    "b39959839820cb3f": "Composer les formules LaTeX, comme $x^2$ ou \\[x^2\\], dans les messages et les aperçus Markdown. La zone de saisie garde la source TeX modifiable.",
    "fbf55f7b88a7ed01": "Réinitialiser le rendu des mathématiques à la valeur par défaut",
    "a81738c75c1f0847": "Mode diffusion",
-@@ -8210,8 +8341,8 @@
+@@ -8210,8 +8345,8 @@
    "cd5e05a529847cb4": "Impossible d’ouvrir les Réglages Système. Réessayez Autoriser.",
    "47fc369e9a4a7dd4": "Accès complet au disque",
    "a7d90441942c4c42": ["Lire les cookies de ", ["browser"], " pour cet import."],
@@ -3386,7 +3450,7 @@ index 5f2136e8..40163b4b 100644
    "e4955b221bd7c8ed": "Vous avez atteint la limite de profils. Choisissez un profil existant dans lequel importer.",
    "85ad4f28189b521f": "Depuis",
    "d61bde17529b8cf1": "Vers",
-@@ -8232,8 +8363,8 @@
+@@ -8232,8 +8367,8 @@
    "d6d2c6d7f90346d7": ["Quittez ", { "i": 1, "v": "v" }, " pour importer"],
    "9570ff190e6d1d9b": [{ "i": 1, "v": "v" }, " est ouvert, ses cookies ne peuvent donc pas encore être lus. Quittez-le, puis continuez."],
    "33e46d95a6e43975": "Je l’ai quitté",
@@ -3397,7 +3461,7 @@ index 5f2136e8..40163b4b 100644
    "defcbc970d66a405": ["Importer depuis ", { "i": 1, "v": "v" }],
    "11b0461e33ff1463": ["Choisissez les cookies à importer pour ", { "i": 1, "v": "v" }, "."],
    "2860d54cde04d33f": "Import des cookies",
-@@ -8258,7 +8389,7 @@
+@@ -8258,7 +8393,7 @@
    "23c1cb8450787fa4": "Préparation des modifications…",
    "e5303c69b96c06dc": "Vérifier les modifications",
    "c2ab637b0bf64772": "Connexion à votre bureau…",
@@ -3406,7 +3470,7 @@ index 5f2136e8..40163b4b 100644
    "85474a0da7454f91": "Utilisez le fichier de paramètres des raccourcis de votre bureau. Un --config personnalisé ou NIRI_CONFIG peut changer son emplacement.",
    "b62fb1454a000d47": "Utilisez le fichier de paramètres des raccourcis de votre bureau. Sous Omarchy, utilisez votre propre fichier de raccourcis, pas celui par défaut.",
    "1fea9b88e86bfcea": ["Sauvegarde : ", ["path"]],
-@@ -8268,16 +8399,16 @@
+@@ -8268,16 +8403,16 @@
    "256a718904049152": "Raccourci",
    "8e69f303e7e62311": "Appuyez sur votre raccourci. Esc pour annuler.",
    "8ab8ef3dc5c9ccbe": "Seules ces modifications seront enregistrées. Nous conserverons une sauvegarde.",
@@ -3426,7 +3490,7 @@ index 5f2136e8..40163b4b 100644
    "4bf700ad94c0c486": "J’ai ajouté le raccourci",
    "d3885b2c71c0cca4": "Changer de compte ChatGPT",
    "74f2854431ae48ce": "Reconnecter ChatGPT",
-@@ -8382,7 +8513,7 @@
+@@ -8382,7 +8517,7 @@
    "1f0e37c0f3c68f22": "Contient la connexion de ce compte. Tout le reste est partagé avec le dossier de configuration.",
    "6e53bf4c35eb194f": ["Connecté en tant que ", { "t": "AccountEmail", "i": 1 }],
    "674b98c1dbc67ba1": ["Précédemment connecté en tant que ", { "t": "AccountEmail", "i": 1 }],
@@ -3435,7 +3499,7 @@ index 5f2136e8..40163b4b 100644
    "90f46dbf8782cfde": "Se connecter",
    "90ad13e5c4703e22": "Utilisez T3 desktop pour un retour automatique",
    "2f056879bcdd3ef5": "Un problème pour vous connecter ?",
-@@ -8914,8 +9045,9 @@
+@@ -8914,8 +9049,9 @@
    "82af8a0e0d14fc69": "URL de recherche personnalisée",
    "31d7676b713825e4": "Utilisez %s à l’emplacement des termes de recherche.",
    "a34a786b38317a5a": "Saisissez une URL http ou https contenant %s. En attendant, les recherches utilisent DuckDuckGo.",
@@ -3447,7 +3511,7 @@ index 5f2136e8..40163b4b 100644
    "90aa1603550454ad": "Ouvrir les pull requests dans T3 Code",
    "62017ef7b25bf4cd": "Paramètres des appareils non enregistrés dans tous les environnements",
    "1fa14cc049b3d8bc": ["Impossible de mettre à jour ", ["environments"], "."],
-@@ -9095,7 +9227,7 @@
+@@ -9095,7 +9231,7 @@
    "86f7e91122095bfc": "Supprimer",
    "89da12a8eaf7b246": ["Modifier la clause when de ", ["command"]],
    "23cc5aaa9124554a": "Commande",
@@ -3456,7 +3520,7 @@ index 5f2136e8..40163b4b 100644
    "a0fc44bac27fef26": "Rechercher",
    "81675c35f60dde97": "Raccourci du nouveau raccourci clavier",
    "4db91e06263028d3": "Modifier la clause when du nouveau raccourci clavier",
-@@ -9111,7 +9243,7 @@
+@@ -9111,7 +9247,7 @@
    "7baeba88b961ec4c": "Paramètre propre à l’environnement. Sélectionnez Tous les projets pour le modifier.",
    "ba861fd9cbf4595e": "Connectez un environnement pour modifier les raccourcis clavier.",
    "d2579ef5c9a5da83": "Cette connexion peut afficher les raccourcis clavier mais pas les modifier.",
@@ -3465,7 +3529,7 @@ index 5f2136e8..40163b4b 100644
    "be1f3ea0fa490562": "Le raccourci correspondant le plus récent l’emporte quand les deux conditions peuvent s’appliquer.",
    "bc73d7a0c9ccc021": "Corrigez l’expression ci-dessus pour continuer l’édition visuelle.",
    "7189314b73d9fe61": "Non attribué",
-@@ -9138,7 +9270,6 @@
+@@ -9138,7 +9274,6 @@
    "ce10c93218c1a0df": "Teinte un groupe de fils et ses fils avec la couleur de l'icône du groupe.",
    "76d55f86413808ad": "Fond à la couleur du groupe",
    "0fe6e693462795bc": "beta groupe fils teinte couleur fond surlignage barre latérale tint colour background",
@@ -3473,7 +3537,7 @@ index 5f2136e8..40163b4b 100644
    "49bce89fbd863d75": "Rester actif dans la zone de notification",
    "53d1365efb943e75": "Partagez un fil avec un invité qui le suit en direct dans un navigateur et envoie des messages que vous approuvez. Connectez-vous à T3 Connect pour utiliser les liens invités.",
    "8d64869059ad6f90": "Liens invités",
-@@ -9225,25 +9356,25 @@
+@@ -9225,25 +9360,25 @@
    "0437f14dc850d81d": ["Préférence de charge de ", ["environment"]],
    "a49a651079f9664d": "Les nouveaux fils des projets partagés démarrent sur la machine qui a le plus de CPU et de mémoire libres, pondéré par la préférence de chaque machine.",
    "eee9cceb562f819c": "Impossible de modifier ce paramètre.",
@@ -3505,7 +3569,7 @@ index 5f2136e8..40163b4b 100644
    "be21b2f58d2e4c60": "Nom de l’en-tête",
    "1894118c5ac15892": "Nom de la variable",
    "3bcdb4aa83c99ebf": "Valeur",
-@@ -9251,7 +9382,7 @@
+@@ -9251,7 +9386,7 @@
    "9d81377ebcc1ad8c": ["Valeur de ", ["name"]],
    "305dbd9eab931373": "Retirer l’en-tête",
    "a8f1086a51ee475d": "Retirer la variable",
@@ -3514,7 +3578,7 @@ index 5f2136e8..40163b4b 100644
    "dc634d8a4725cea7": "URL",
    "6447d18e36447191": "En-têtes",
    "9cdd790f59a62a8e": "Variables d’environnement",
-@@ -9261,8 +9392,8 @@
+@@ -9261,8 +9396,8 @@
    "8bc4b2121710b2ea": "Enregistrement du client",
    "5f35cdb6701a255d": "Automatique",
    "503855211a14e0ae": "Manuel",
@@ -3525,7 +3589,7 @@ index 5f2136e8..40163b4b 100644
    "43c1f0f9ff920a00": "ID client",
    "c684ff9c409fc8c0": "Secret client",
    "2645be659a9140fb": "Émetteur, s’il n’est pas celui du serveur",
-@@ -9297,7 +9428,6 @@
+@@ -9297,7 +9432,6 @@
    "9c44d877725e13a7": "Connectez-vous à votre serveur depuis votre téléphone ou votre tablette.",
    "a70037f5ab490816": ["Lien ", ["store"]],
    "cdcdc54a444a3636": "Scannez avec l’appareil photo de votre téléphone.",
@@ -3533,7 +3597,7 @@ index 5f2136e8..40163b4b 100644
    "8f3543ce0f2efc8f": "Les notifications nécessitent un navigateur compatible via HTTPS, ou l’app de bureau. Le son seul reste disponible.",
    "ef17f1556922239b": "Les notifications ne sont pas disponibles dans ce navigateur. Le son seul reste disponible.",
    "9ee6f063bf6f5ed6": "Autorisez les notifications dans les paramètres de votre navigateur ou de votre système, puis choisissez à nouveau cette option. Le son seul reste disponible.",
-@@ -9589,7 +9719,7 @@
+@@ -9589,7 +9723,7 @@
    "8e728d2eab98cf3d": "Continuer l’authentification",
    "b21d1ed2a7aa12bc": "Modifier la commande",
    "45f3da96abae2650": "Afficher dans Utilisation",
@@ -3542,7 +3606,7 @@ index 5f2136e8..40163b4b 100644
    "7a011c17a2c1423b": "Mode rapide",
    "5d6fbee1bb17357c": "Sans raisonnement",
    "e636ebfc847ff8c6": "Ce modèle est déjà intégré.",
-@@ -9729,6 +9859,7 @@
+@@ -9729,6 +9863,7 @@
    "8c1ea46356f640a8": "Diminuer l’intervalle de vérification de l’état des fournisseurs",
    "a36126c542953a4f": "Intervalle de vérification de l’état des fournisseurs en secondes",
    "0992fd545f355637": "Augmenter l’intervalle de vérification de l’état des fournisseurs",
@@ -3550,7 +3614,7 @@ index 5f2136e8..40163b4b 100644
    "676ecb4db84abd47": ["Utilise la CURSOR_API_KEY définie sur ", ["environment"], "."],
    "229961ee1c32a532": "Autorisations limitées",
    "1a0c999db1e9896a": "Ajouter un fournisseur",
-@@ -9742,7 +9873,7 @@
+@@ -9742,7 +9877,7 @@
    "fb86ececef091faa": ["Mettez à jour cet environnement pour gérer ", ["name"], "."],
    "558f3f297f08986b": [["name"], " installé"],
    "0cfa6de6ef93102e": "Vérifiez la commande ci-dessous.",
@@ -3559,7 +3623,7 @@ index 5f2136e8..40163b4b 100644
    "4737b0dad5c901c7": ["Vérification de ", ["name"], "."],
    "2d2ebf90be26bf17": ["Exécute le programme d’installation de ", ["vendor"], ", qui peut aussi modifier votre profil shell."],
    "f069a45313594bae": ["S’installe sur ", ["environment"], "."],
-@@ -10316,6 +10447,8 @@
+@@ -10316,6 +10451,8 @@
    "ca14743711c0ef6a": "Impossible de restaurer les paramètres du thème",
    "6fe6f36c8f891637": "Jours d’inactivité avant la clôture automatique",
    "6274c9c302ffafc6": "Barre latérale",
@@ -3568,7 +3632,7 @@ index 5f2136e8..40163b4b 100644
    "d3fcfd3978110b84": "Réinitialiser le regroupement des projets à la valeur par défaut",
    "dc07aa37cbf0c321": "Regroupement des projets",
    "2d56fec612cd7754": "Réinitialiser l’ordre des projets à la valeur par défaut",
-@@ -10420,11 +10553,11 @@
+@@ -10420,11 +10557,11 @@
    "191fbce0f977ee6b": "App",
    "479399190a553894": "Organisation",
    "515276a96c03e6f4": ["Cet environnement est géré par ", ["organization"], ". Certains paramètres et fonctionnalités suivent sa politique."],
@@ -3582,7 +3646,7 @@ index 5f2136e8..40163b4b 100644
    "e39a57514be028e9": "Consulter",
    "7c0512387c3a42ea": "Stable",
    "3476687eaa175b32": "Nightly",
-@@ -11264,8 +11397,10 @@
+@@ -11264,8 +11401,10 @@
    "7f29049c25857579": ["Déconnecté de ", ["server"]],
    "50c4ca8304c74866": ["Impossible de retirer ", ["server"]],
    "e63d54d19bfab6c5": [["server"], " retiré"],
@@ -3593,7 +3657,7 @@ index 5f2136e8..40163b4b 100644
    "68175de4e6df4d1d": ["Retirer ", ["server"], " ?"],
    "88159ef0732ea254": [["count", "plural", { "one": [["count"], " serveur MCP requiert votre attention"], "other": [["count"], " serveurs MCP requièrent votre attention"] }]],
    "7acaee18e3a7470e": ["Connexion requise pour ", ["provider"]],
-@@ -11277,11 +11412,10 @@
+@@ -11277,11 +11416,10 @@
    "0e3fe0755dea4902": ["Connexion requise sur ", ["environment"]],
    "54028c4f8c1efe1e": ["Connexion requise sur ", ["count"], " environnements"],
    "6da62d67c035a71b": ["Impossible de vérifier ", ["environments"]],
@@ -3607,7 +3671,7 @@ index 5f2136e8..40163b4b 100644
    "62f675cebd956a18": "Désactivé",
    "e2ee6e4a9f2bcaaa": "Désactivé dans les paramètres. T3 Code conserve sa connexion.",
    "0462bb0803bc46c8": "Local",
-@@ -11309,7 +11443,6 @@
+@@ -11309,7 +11447,6 @@
    "d2186474e9a34805": "Serveur",
    "e0f1789c4964d62c": "Adresse ou commande",
    "ce3e67b64d87bb9c": "Déconnexion…",
@@ -3615,7 +3679,7 @@ index 5f2136e8..40163b4b 100644
    "7d15dc75ec276b91": "Lecture des configurations de vos agents…",
    "14f96c8b70800339": "Impossible de lire les configurations de vos agents",
    "afa0931235ed3081": "Aucun serveur MCP trouvé",
-@@ -11522,7 +11655,8 @@
+@@ -11522,7 +11659,8 @@
    "111dbc8f88feacff": "Aucune langue ne correspond.",
    "003aa9115365f752": "Trier par",
    "736406a96ddadcd8": "Téléchargés uniquement",
@@ -3625,7 +3689,7 @@ index 5f2136e8..40163b4b 100644
    "0b5ab0399461fdbd": "Utiliser l’existant",
    "790951b4fc82052f": "Tester le modèle",
    "a3eda37e8d337ebb": "Dites une phrase. Le nettoyage est ignoré, vous voyez donc exactement ce que le modèle a entendu.",
-@@ -12097,6 +12231,7 @@
+@@ -12097,6 +12235,7 @@
    "d1e37949be64f38d": "Fermer",
    "38f796092bf8ccab": "Fermer",
    "01b207e2441ffb52": "Afficher la barre latérale",
@@ -3634,7 +3698,7 @@ index 5f2136e8..40163b4b 100644
    "8f4c3f16439debac": "Afficher ou masquer la barre latérale",
    "5e7d5c2a89f66d14": "Faites glisser pour redimensionner la barre latérale",
 diff --git a/apps/web/src/i18n/translations/ja.json b/apps/web/src/i18n/translations/ja.json
-index 47ddfa97..0d9fd103 100644
+index 47ddfa97..ecba6750 100644
 --- a/apps/web/src/i18n/translations/ja.json
 +++ b/apps/web/src/i18n/translations/ja.json
 @@ -4883,8 +4883,8 @@
@@ -3656,7 +3720,7 @@ index 47ddfa97..0d9fd103 100644
    "f38cfff76578bff1": "プロジェクトを探す",
    "1c90379ba4454864": "これらのエージェントの使用状況も表示する（上限の確認のためにサインイン情報を読み取る場合があります）",
    "2b05cda909713662": [{ "i": 1, "v": "v" }, " の履歴からプロジェクトを探しています…"],
-@@ -7147,6 +7147,136 @@
+@@ -7147,6 +7147,140 @@
    "02256f26e92f2669": "証明書のホスト名が一致しません",
    "2e5bc6ed57b6d15a": "証明書の有効期限が切れているか、まだ有効ではありません",
    "b876ee71d05a685c": "リダイレクトが多すぎます",
@@ -3741,11 +3805,14 @@ index 47ddfa97..0d9fd103 100644
 +  "7e881813d241ece3": "Porcentaje de uso no disponible.",
 +  "7c182abc9c4b2a00": "Sin dato",
 +  "621f53f20eddee4a": "Uso",
++  "0209afb168dc36a8": ["Carpeta nueva · ", ["environment"]],
++  "2d4847d92ac7da21": "Carpeta nueva",
 +  "0bc88051de840cc4": "Archivados",
 +  "bba71efcdc294753": "Fijados",
 +  "e3c8adfb2397434f": "Recientes",
 +  "2297ba01e2853f68": "No se pudo guardar el proyecto. Revisa la conexión y los permisos.",
 +  "46425295124837fd": "Alta recibida. Espera a que se sincronice la lista.",
++  "62edc49caa6f4a10": "No se pudo crear la carpeta.",
 +  "6d96ebbd44041e20": "No se pudo actualizar el proyecto.",
 +  "77f068b2f5b7cea6": "Abrir carpeta",
 +  "6d282d5f09490483": "Buscar proyectos",
@@ -3760,14 +3827,15 @@ index 47ddfa97..0d9fd103 100644
 +  "3f53208883aa2d7b": "Ver activos",
 +  "8086b5a9496f6d0e": "Abre una carpeta para usarla como espacio de trabajo.",
 +  "29e6cd6123853e1c": "Necesitas permisos de escritura para crear proyectos.",
++  "a58e81d945fddd6f": "Carpeta del proyecto",
 +  "7e9b7c077aa1601f": "Nombre del proyecto",
++  "e40c148f97445e15": "Modelo del arquitecto",
++  "2eed4634320b5cce": "Selecciona una carpeta disponible.",
 +  "e58a55f9b6a0e662": "Proyectos",
 +  "c03fb0f6950afc7c": "Nuevo proyecto",
 +  "333bff4541d93669": "Ajustes",
 +  "dd278673ed106eaf": "Abrir carpeta",
-+  "fdaa960c277c4fac": "Carpeta del proyecto",
 +  "f7d2e89e0dcedb8f": "Nombre",
-+  "ac95a5f062e3a872": "Modelo del arquitecto",
 +  "37bfa3b9c2a46663": "No hay modelos disponibles.",
 +  "da483d5837d16fb7": "Crear proyecto",
 +  "2da5006dd91f474e": "Prioridad",
@@ -3793,7 +3861,7 @@ index 47ddfa97..0d9fd103 100644
    "38227f5b6b4c543f": "このプロンプトを開く",
    "167cf684e9d85641": "下書きとして開きます。[送信] を押すまで何も実行されません。",
    "7c0f0bd5e505a698": "このスレッドを開く",
-@@ -7970,7 +8100,7 @@
+@@ -7970,7 +8104,7 @@
    "76122d21c4e854f8": "ID は英字で始め、英字、数字、'-'、'_' のみを使用してください。",
    "66832a3226e84f55": ["ID「", ["id"], "」は別のプロバイダーが使用しています。別の ID を選んでください。"],
    "ec1861cb511607a6": "ChatGPT アカウントを追加",
@@ -3802,7 +3870,7 @@ index 47ddfa97..0d9fd103 100644
    "9c239cd8bbce4799": "アカウント名",
    "e15b371d6fbeeadd": "プロバイダーの一覧とモデルの選択に表示されます。",
    "47ccc853f0820a36": "例: 個人、仕事",
-@@ -8006,7 +8136,7 @@
+@@ -8006,7 +8140,7 @@
    "1b623443ebf74d30": "プロバイダー",
    "bb51cc638d157ff8": "Codex CLI",
    "fc4d2ea1ab923309": [["environment"], " の Codex CLI とそのサインインを使用します。"],
@@ -3811,7 +3879,7 @@ index 47ddfa97..0d9fd103 100644
    "8c82b755603a9f0b": "Codex の実行方法",
    "169e08ba80f5ac2b": "このセッションではプロバイダーを表示できますが、設定は変更できません。",
    "20fb9b2fa519d081": "追加済み",
-@@ -8090,7 +8220,8 @@
+@@ -8090,7 +8224,8 @@
    "ed11c79aa6b8865d": "推論レベルの表示",
    "09e3374ce6e149d0": "文字 (デフォルト)",
    "45b09710cf223ed7": "検出したメールアドレス、IP アドレス、API キーを画面上で隠します。一部の情報は表示されたままになる場合があります。送信やコピーするテキストは変わりません。",
@@ -3821,7 +3889,7 @@ index 47ddfa97..0d9fd103 100644
    "b39959839820cb3f": "メッセージと Markdown のプレビューで、$x^2$ や \\[x^2\\] などの LaTeX 数式を組版します。入力欄では TeX のソースを編集できるままです。",
    "fbf55f7b88a7ed01": "数式のレンダリングをデフォルトにリセット",
    "a81738c75c1f0847": "配信モード",
-@@ -8237,8 +8368,8 @@
+@@ -8237,8 +8372,8 @@
    "cd5e05a529847cb4": "システム設定を開けませんでした。もう一度 [許可] を試してください。",
    "47fc369e9a4a7dd4": "フルディスクアクセス",
    "a7d90441942c4c42": ["このインポートのために ", ["browser"], " の Cookie を読み取ります。"],
@@ -3832,7 +3900,7 @@ index 47ddfa97..0d9fd103 100644
    "e4955b221bd7c8ed": "プロファイルの上限に達しました。インポート先の既存のプロファイルを選択してください。",
    "85ad4f28189b521f": "インポート元",
    "d61bde17529b8cf1": "インポート先",
-@@ -8259,8 +8390,8 @@
+@@ -8259,8 +8394,8 @@
    "d6d2c6d7f90346d7": ["インポートするには ", { "i": 1, "v": "v" }, " を終了してください"],
    "9570ff190e6d1d9b": [{ "i": 1, "v": "v" }, " が開いているため、まだ Cookie を読み取れません。終了してから続行してください。"],
    "33e46d95a6e43975": "終了しました",
@@ -3843,7 +3911,7 @@ index 47ddfa97..0d9fd103 100644
    "defcbc970d66a405": [{ "i": 1, "v": "v" }, " からインポート"],
    "11b0461e33ff1463": [{ "i": 1, "v": "v" }, " 用にインポートする Cookie を選択してください。"],
    "2860d54cde04d33f": "Cookie をインポートしています",
-@@ -8285,7 +8416,7 @@
+@@ -8285,7 +8420,7 @@
    "23c1cb8450787fa4": "変更を準備しています…",
    "e5303c69b96c06dc": "変更を確認",
    "c2ab637b0bf64772": "デスクトップに接続しています…",
@@ -3852,7 +3920,7 @@ index 47ddfa97..0d9fd103 100644
    "85474a0da7454f91": "デスクトップのショートカット設定ファイルを使用します。カスタムの --config や NIRI_CONFIG で場所が変わる場合があります。",
    "b62fb1454a000d47": "デスクトップのショートカット設定ファイルを使用します。Omarchy では、デフォルトのファイルではなく独自のバインディングファイルを使用してください。",
    "1fea9b88e86bfcea": ["バックアップ: ", ["path"]],
-@@ -8295,16 +8426,16 @@
+@@ -8295,16 +8430,16 @@
    "256a718904049152": "ショートカット",
    "8e69f303e7e62311": "ショートカットを押してください。Esc でキャンセルします。",
    "8ab8ef3dc5c9ccbe": "保存されるのはこれらの変更だけです。バックアップを残します。",
@@ -3872,7 +3940,7 @@ index 47ddfa97..0d9fd103 100644
    "4bf700ad94c0c486": "ショートカットを追加しました",
    "d3885b2c71c0cca4": "ChatGPT アカウントを切り替える",
    "74f2854431ae48ce": "ChatGPT に再接続",
-@@ -8409,7 +8540,7 @@
+@@ -8409,7 +8544,7 @@
    "1f0e37c0f3c68f22": "このアカウントのサインイン情報を保存します。それ以外はすべて設定フォルダーと共有されます。",
    "6e53bf4c35eb194f": ["サインイン中: ", { "t": "AccountEmail", "i": 1 }],
    "674b98c1dbc67ba1": ["前回のサインイン: ", { "t": "AccountEmail", "i": 1 }],
@@ -3881,7 +3949,7 @@ index 47ddfa97..0d9fd103 100644
    "90f46dbf8782cfde": "接続",
    "90ad13e5c4703e22": "自動で戻るには T3 デスクトップを使用",
    "2f056879bcdd3ef5": "サインインで問題が発生していますか？",
-@@ -8941,8 +9072,9 @@
+@@ -8941,8 +9076,9 @@
    "82af8a0e0d14fc69": "カスタム検索 URL",
    "31d7676b713825e4": "検索語句が入る位置に %s を使用します。",
    "a34a786b38317a5a": "%s を含む http または https の URL を入力してください。それまでは DuckDuckGo で検索します。",
@@ -3893,7 +3961,7 @@ index 47ddfa97..0d9fd103 100644
    "90aa1603550454ad": "プルリクエストを T3 Code で開く",
    "62017ef7b25bf4cd": "一部の環境でデバイス設定を保存できませんでした",
    "1fa14cc049b3d8bc": [["environments"], " を更新できませんでした。"],
-@@ -9122,7 +9254,7 @@
+@@ -9122,7 +9258,7 @@
    "86f7e91122095bfc": "削除",
    "89da12a8eaf7b246": [["command"], " の when 句を編集"],
    "23cc5aaa9124554a": "コマンド",
@@ -3902,7 +3970,7 @@ index 47ddfa97..0d9fd103 100644
    "a0fc44bac27fef26": "検索",
    "81675c35f60dde97": "新しいキーボードショートカットのキー",
    "4db91e06263028d3": "新しいキーボードショートカットの when 句を編集",
-@@ -9138,7 +9270,7 @@
+@@ -9138,7 +9274,7 @@
    "7baeba88b961ec4c": "環境全体の設定です。変更するには「すべてのプロジェクト」を選択してください。",
    "ba861fd9cbf4595e": "キーボードショートカットを変更するには環境に接続してください。",
    "d2579ef5c9a5da83": "この接続ではキーボードショートカットを表示できますが、変更はできません。",
@@ -3911,7 +3979,7 @@ index 47ddfa97..0d9fd103 100644
    "be1f3ea0fa490562": "両方の条件が当てはまる場合は、最後に一致した割り当てが優先されます。",
    "bc73d7a0c9ccc021": "ビジュアル編集を続けるには、上の式を修正してください。",
    "7189314b73d9fe61": "未割り当て",
-@@ -9165,7 +9297,6 @@
+@@ -9165,7 +9301,6 @@
    "ce10c93218c1a0df": "スレッドグループとそのスレッドをグループのアイコンの色で色付けします。",
    "76d55f86413808ad": "グループの色を背景に表示",
    "0fe6e693462795bc": "ベータ スレッド グループ 色付け 色 背景 ハイライト サイドバー tint colour background",
@@ -3919,7 +3987,7 @@ index 47ddfa97..0d9fd103 100644
    "49bce89fbd863d75": "トレイで動作を続ける",
    "53d1365efb943e75": "スレッドをゲストと共有します。ゲストはブラウザーでライブで閲覧し、あなたが承認したメッセージを送信できます。ゲストリンクを使うには T3 Connect にサインインしてください。",
    "8d64869059ad6f90": "ゲストリンク",
-@@ -9252,25 +9383,25 @@
+@@ -9252,25 +9387,25 @@
    "0437f14dc850d81d": [["environment"], " の負荷の優先度"],
    "a49a651079f9664d": "共有プロジェクトの新しいスレッドは、各マシンの優先度で重み付けしたうえで、CPU とメモリの空きが最も多いマシンで開始されます。",
    "eee9cceb562f819c": "この設定を変更できませんでした。",
@@ -3951,7 +4019,7 @@ index 47ddfa97..0d9fd103 100644
    "be21b2f58d2e4c60": "ヘッダー名",
    "1894118c5ac15892": "変数名",
    "3bcdb4aa83c99ebf": "値",
-@@ -9278,7 +9409,7 @@
+@@ -9278,7 +9413,7 @@
    "9d81377ebcc1ad8c": [["name"], " の値"],
    "305dbd9eab931373": "ヘッダーを削除",
    "a8f1086a51ee475d": "変数を削除",
@@ -3960,7 +4028,7 @@ index 47ddfa97..0d9fd103 100644
    "dc634d8a4725cea7": "URL",
    "6447d18e36447191": "ヘッダー",
    "9cdd790f59a62a8e": "環境変数",
-@@ -9288,8 +9419,8 @@
+@@ -9288,8 +9423,8 @@
    "8bc4b2121710b2ea": "クライアント登録",
    "5f35cdb6701a255d": "自動",
    "503855211a14e0ae": "手動",
@@ -3971,7 +4039,7 @@ index 47ddfa97..0d9fd103 100644
    "43c1f0f9ff920a00": "クライアント ID",
    "c684ff9c409fc8c0": "クライアントシークレット",
    "2645be659a9140fb": "発行者（サーバー自身と異なる場合）",
-@@ -9324,7 +9455,6 @@
+@@ -9324,7 +9459,6 @@
    "9c44d877725e13a7": "スマートフォンやタブレットからサーバーに接続します。",
    "a70037f5ab490816": [["store"], " のリンク"],
    "cdcdc54a444a3636": "スマートフォンのカメラでスキャンしてください。",
@@ -3979,7 +4047,7 @@ index 47ddfa97..0d9fd103 100644
    "8f3543ce0f2efc8f": "通知には、HTTPS で接続した対応ブラウザーかデスクトップアプリが必要です。「サウンドのみ」は引き続き使用できます。",
    "ef17f1556922239b": "このブラウザーでは通知を利用できません。「サウンドのみ」は引き続き使用できます。",
    "9ee6f063bf6f5ed6": "ブラウザーまたはシステムの設定で通知を許可してから、このオプションをもう一度選択してください。「サウンドのみ」は引き続き使用できます。",
-@@ -9612,7 +9742,7 @@
+@@ -9612,7 +9746,7 @@
    "8e728d2eab98cf3d": "認証を続行",
    "b21d1ed2a7aa12bc": "コマンドを編集",
    "45f3da96abae2650": "「使用量」に表示",
@@ -3988,7 +4056,7 @@ index 47ddfa97..0d9fd103 100644
    "7a011c17a2c1423b": "高速モード",
    "5d6fbee1bb17357c": "推論なし",
    "e636ebfc847ff8c6": "そのモデルはすでに組み込まれています。",
-@@ -9752,6 +9882,7 @@
+@@ -9752,6 +9886,7 @@
    "8c1ea46356f640a8": "プロバイダーのヘルスチェック間隔を短くする",
    "a36126c542953a4f": "プロバイダーのヘルスチェック間隔 (秒)",
    "0992fd545f355637": "プロバイダーのヘルスチェック間隔を長くする",
@@ -3996,7 +4064,7 @@ index 47ddfa97..0d9fd103 100644
    "676ecb4db84abd47": [["environment"], " に設定された CURSOR_API_KEY を使用しています。"],
    "229961ee1c32a532": "制限された権限",
    "1a0c999db1e9896a": "プロバイダーを追加",
-@@ -9765,7 +9896,7 @@
+@@ -9765,7 +9900,7 @@
    "fb86ececef091faa": [["name"], " を管理するには、この環境を更新してください。"],
    "558f3f297f08986b": [["name"], " をインストールしました"],
    "0cfa6de6ef93102e": "下のコマンドを確認してください。",
@@ -4005,7 +4073,7 @@ index 47ddfa97..0d9fd103 100644
    "4737b0dad5c901c7": [["name"], " を確認しています。"],
    "2d2ebf90be26bf17": [["vendor"], " のインストーラーを実行します。シェルのプロファイルも変更される場合があります。"],
    "f069a45313594bae": [["environment"], " にインストールします。"],
-@@ -10339,6 +10470,8 @@
+@@ -10339,6 +10474,8 @@
    "ca14743711c0ef6a": "テーマの設定を元に戻せませんでした",
    "6fe6f36c8f891637": "自動的に対応済みにするまでの非アクティブ日数",
    "6274c9c302ffafc6": "サイドバー",
@@ -4014,7 +4082,7 @@ index 47ddfa97..0d9fd103 100644
    "d3fcfd3978110b84": "プロジェクトのグループ化をデフォルトにリセット",
    "dc07aa37cbf0c321": "プロジェクトのグループ化",
    "2d56fec612cd7754": "プロジェクトの並び順をデフォルトにリセット",
-@@ -10443,11 +10576,11 @@
+@@ -10443,11 +10580,11 @@
    "191fbce0f977ee6b": "アプリ",
    "479399190a553894": "組織",
    "515276a96c03e6f4": ["この環境は ", ["organization"], " によって管理されています。一部の設定と機能は組織のポリシーに従います。"],
@@ -4028,7 +4096,7 @@ index 47ddfa97..0d9fd103 100644
    "e39a57514be028e9": "レビュー",
    "7c0512387c3a42ea": "安定版",
    "3476687eaa175b32": "Nightly",
-@@ -11281,8 +11414,10 @@
+@@ -11281,8 +11418,10 @@
    "7f29049c25857579": ["サインアウトしました: ", ["server"]],
    "50c4ca8304c74866": [["server"], " を削除できませんでした"],
    "e63d54d19bfab6c5": [["server"], " を削除しました"],
@@ -4039,7 +4107,7 @@ index 47ddfa97..0d9fd103 100644
    "68175de4e6df4d1d": [["server"], " を削除しますか？"],
    "88159ef0732ea254": [["count", "plural", { "one": [["count"], " 件の MCP サーバーに対応が必要です"], "other": [["count"], " 件の MCP サーバーに対応が必要です"] }]],
    "7acaee18e3a7470e": [["provider"], " でサインインが必要です"],
-@@ -11294,11 +11429,10 @@
+@@ -11294,11 +11433,10 @@
    "0e3fe0755dea4902": [["environment"], " でサインインが必要"],
    "54028c4f8c1efe1e": [["count"], " 件の環境でサインインが必要"],
    "6da62d67c035a71b": [["environments"], " を確認できませんでした"],
@@ -4053,7 +4121,7 @@ index 47ddfa97..0d9fd103 100644
    "62f675cebd956a18": "オフ",
    "e2ee6e4a9f2bcaaa": "設定でオフになっています。T3 Code はサインインを保持しています。",
    "0462bb0803bc46c8": "ローカル",
-@@ -11326,7 +11460,6 @@
+@@ -11326,7 +11464,6 @@
    "d2186474e9a34805": "サーバー",
    "e0f1789c4964d62c": "アドレスまたはコマンド",
    "ce3e67b64d87bb9c": "サインアウトしています…",
@@ -4061,7 +4129,7 @@ index 47ddfa97..0d9fd103 100644
    "7d15dc75ec276b91": "エージェントの設定を読み込んでいます…",
    "14f96c8b70800339": "エージェントの設定を読み込めませんでした",
    "afa0931235ed3081": "MCP サーバーが見つかりません",
-@@ -11539,7 +11672,8 @@
+@@ -11539,7 +11676,8 @@
    "111dbc8f88feacff": "一致する言語はありません。",
    "003aa9115365f752": "並べ替え",
    "736406a96ddadcd8": "ダウンロード済みのみ",
@@ -4071,7 +4139,7 @@ index 47ddfa97..0d9fd103 100644
    "0b5ab0399461fdbd": "既存のものを使用",
    "790951b4fc82052f": "モデルをテスト",
    "a3eda37e8d337ebb": "文を 1 つ話してください。整形はスキップされるため、モデルが聞き取った内容がそのまま表示されます。",
-@@ -12114,6 +12248,7 @@
+@@ -12114,6 +12252,7 @@
    "d1e37949be64f38d": "閉じる",
    "38f796092bf8ccab": "閉じる",
    "01b207e2441ffb52": "サイドバーを表示",
@@ -4080,7 +4148,7 @@ index 47ddfa97..0d9fd103 100644
    "8f4c3f16439debac": "サイドバーの表示を切り替え",
    "5e7d5c2a89f66d14": "ドラッグしてサイドバーのサイズを変更",
 diff --git a/apps/web/src/i18n/translations/ko.json b/apps/web/src/i18n/translations/ko.json
-index 99f70945..78fb6211 100644
+index 99f70945..e82b3893 100644
 --- a/apps/web/src/i18n/translations/ko.json
 +++ b/apps/web/src/i18n/translations/ko.json
 @@ -4121,8 +4121,8 @@
@@ -4102,7 +4170,7 @@ index 99f70945..78fb6211 100644
    "f38cfff76578bff1": "내 프로젝트 찾기",
    "1c90379ba4454864": "이 에이전트들의 사용량 통계도 표시 (한도 확인을 위해 로그인 정보를 읽을 수 있음)",
    "2b05cda909713662": [{ "i": 1, "v": "v" }, " 기록에서 프로젝트를 찾는 중…"],
-@@ -6368,6 +6368,136 @@
+@@ -6368,6 +6368,140 @@
    "02256f26e92f2669": "인증서 호스트 이름이 일치하지 않습니다",
    "2e5bc6ed57b6d15a": "인증서가 만료되었거나 아직 유효하지 않습니다",
    "b876ee71d05a685c": "리디렉션이 너무 많습니다",
@@ -4187,11 +4255,14 @@ index 99f70945..78fb6211 100644
 +  "7e881813d241ece3": "Porcentaje de uso no disponible.",
 +  "7c182abc9c4b2a00": "Sin dato",
 +  "621f53f20eddee4a": "Uso",
++  "0209afb168dc36a8": ["Carpeta nueva · ", ["environment"]],
++  "2d4847d92ac7da21": "Carpeta nueva",
 +  "0bc88051de840cc4": "Archivados",
 +  "bba71efcdc294753": "Fijados",
 +  "e3c8adfb2397434f": "Recientes",
 +  "2297ba01e2853f68": "No se pudo guardar el proyecto. Revisa la conexión y los permisos.",
 +  "46425295124837fd": "Alta recibida. Espera a que se sincronice la lista.",
++  "62edc49caa6f4a10": "No se pudo crear la carpeta.",
 +  "6d96ebbd44041e20": "No se pudo actualizar el proyecto.",
 +  "77f068b2f5b7cea6": "Abrir carpeta",
 +  "6d282d5f09490483": "Buscar proyectos",
@@ -4206,14 +4277,15 @@ index 99f70945..78fb6211 100644
 +  "3f53208883aa2d7b": "Ver activos",
 +  "8086b5a9496f6d0e": "Abre una carpeta para usarla como espacio de trabajo.",
 +  "29e6cd6123853e1c": "Necesitas permisos de escritura para crear proyectos.",
++  "a58e81d945fddd6f": "Carpeta del proyecto",
 +  "7e9b7c077aa1601f": "Nombre del proyecto",
++  "e40c148f97445e15": "Modelo del arquitecto",
++  "2eed4634320b5cce": "Selecciona una carpeta disponible.",
 +  "e58a55f9b6a0e662": "Proyectos",
 +  "c03fb0f6950afc7c": "Nuevo proyecto",
 +  "333bff4541d93669": "Ajustes",
 +  "dd278673ed106eaf": "Abrir carpeta",
-+  "fdaa960c277c4fac": "Carpeta del proyecto",
 +  "f7d2e89e0dcedb8f": "Nombre",
-+  "ac95a5f062e3a872": "Modelo del arquitecto",
 +  "37bfa3b9c2a46663": "No hay modelos disponibles.",
 +  "da483d5837d16fb7": "Crear proyecto",
 +  "2da5006dd91f474e": "Prioridad",
@@ -4239,7 +4311,7 @@ index 99f70945..78fb6211 100644
    "38227f5b6b4c543f": "이 프롬프트 열기",
    "167cf684e9d85641": "초안으로 열립니다. 보내기를 누를 때까지 아무것도 실행되지 않습니다.",
    "7c0f0bd5e505a698": "이 스레드 열기",
-@@ -7134,7 +7264,7 @@
+@@ -7134,7 +7268,7 @@
    "76122d21c4e854f8": "ID는 영문자로 시작해야 하며 영문자, 숫자, '-', '_'만 사용할 수 있습니다.",
    "66832a3226e84f55": ["다른 제공자가 이미 ID ", ["id"], "을(를) 사용하고 있습니다. 다른 ID를 선택하세요."],
    "ec1861cb511607a6": "ChatGPT 계정 추가",
@@ -4248,7 +4320,7 @@ index 99f70945..78fb6211 100644
    "9c239cd8bbce4799": "계정 이름",
    "e15b371d6fbeeadd": "제공자 목록과 모델 선택기에 표시됩니다.",
    "47ccc853f0820a36": "예: 개인 또는 업무",
-@@ -7170,7 +7300,7 @@
+@@ -7170,7 +7304,7 @@
    "1b623443ebf74d30": "제공자",
    "bb51cc638d157ff8": "Codex CLI",
    "fc4d2ea1ab923309": [["environment"], "의 Codex CLI와 해당 로그인을 사용합니다."],
@@ -4257,7 +4329,7 @@ index 99f70945..78fb6211 100644
    "8c82b755603a9f0b": "Codex 실행 방법",
    "169e08ba80f5ac2b": "이 세션은 제공자를 볼 수 있지만 설정을 변경할 수는 없습니다.",
    "20fb9b2fa519d081": "이미 추가됨",
-@@ -7254,7 +7384,8 @@
+@@ -7254,7 +7388,8 @@
    "ed11c79aa6b8865d": "추론 수준 표시",
    "09e3374ce6e149d0": "단어(기본값)",
    "45b09710cf223ed7": "감지된 이메일 주소, IP 주소 및 API 키를 화면에서 숨깁니다. 일부 정보는 계속 표시될 수 있습니다. 전송하거나 복사한 텍스트는 변경되지 않습니다.",
@@ -4267,7 +4339,7 @@ index 99f70945..78fb6211 100644
    "b39959839820cb3f": "메시지와 Markdown 미리 보기에서 $x^2$ 또는 \\[x^2\\] 같은 LaTeX 수식을 조판합니다. 입력창에서는 TeX 소스를 편집할 수 있게 유지합니다.",
    "fbf55f7b88a7ed01": "수식 렌더링 기본값으로 재설정",
    "a81738c75c1f0847": "방송 모드",
-@@ -7401,8 +7532,8 @@
+@@ -7401,8 +7536,8 @@
    "cd5e05a529847cb4": "시스템 설정을 열 수 없습니다. 허용을 다시 시도하세요.",
    "47fc369e9a4a7dd4": "전체 디스크 접근 권한",
    "a7d90441942c4c42": ["이번 가져오기를 위해 ", ["browser"], "의 쿠키를 읽습니다."],
@@ -4278,7 +4350,7 @@ index 99f70945..78fb6211 100644
    "e4955b221bd7c8ed": "프로필 한도에 도달했습니다. 가져올 기존 프로필을 선택하세요.",
    "85ad4f28189b521f": "원본",
    "d61bde17529b8cf1": "대상",
-@@ -7423,8 +7554,8 @@
+@@ -7423,8 +7558,8 @@
    "d6d2c6d7f90346d7": ["가져오려면 ", { "i": 1, "v": "v" }, "을(를) 종료하세요"],
    "9570ff190e6d1d9b": [{ "i": 1, "v": "v" }, "이(가) 열려 있어 아직 쿠키를 읽을 수 없습니다. 종료한 후 계속하세요."],
    "33e46d95a6e43975": "종료했습니다",
@@ -4289,7 +4361,7 @@ index 99f70945..78fb6211 100644
    "defcbc970d66a405": [{ "i": 1, "v": "v" }, "에서 가져오기"],
    "11b0461e33ff1463": [{ "i": 1, "v": "v" }, "에 가져올 쿠키를 선택하세요."],
    "2860d54cde04d33f": "쿠키 가져오는 중",
-@@ -7449,7 +7580,7 @@
+@@ -7449,7 +7584,7 @@
    "23c1cb8450787fa4": "변경 사항 준비 중…",
    "e5303c69b96c06dc": "변경 사항 검토",
    "c2ab637b0bf64772": "데스크톱에 연결하는 중…",
@@ -4298,7 +4370,7 @@ index 99f70945..78fb6211 100644
    "85474a0da7454f91": "데스크톱의 단축키 설정 파일을 사용하세요. 사용자 지정 --config 또는 NIRI_CONFIG로 위치를 바꿀 수 있습니다.",
    "b62fb1454a000d47": "데스크톱의 단축키 설정 파일을 사용하세요. Omarchy에서는 기본 파일이 아닌 자체 바인딩 파일을 사용하세요.",
    "1fea9b88e86bfcea": ["백업: ", ["path"]],
-@@ -7459,16 +7590,16 @@
+@@ -7459,16 +7594,16 @@
    "256a718904049152": "단축키",
    "8e69f303e7e62311": "단축키를 누르세요. Esc로 취소합니다.",
    "8ab8ef3dc5c9ccbe": "이 변경 사항만 저장됩니다. 백업을 보관합니다.",
@@ -4318,7 +4390,7 @@ index 99f70945..78fb6211 100644
    "4bf700ad94c0c486": "단축키를 추가했습니다",
    "d3885b2c71c0cca4": "ChatGPT 계정 전환",
    "74f2854431ae48ce": "ChatGPT 다시 연결",
-@@ -7573,7 +7704,7 @@
+@@ -7573,7 +7708,7 @@
    "1f0e37c0f3c68f22": "이 계정의 로그인 정보를 보관합니다. 나머지는 모두 설정 폴더와 공유됩니다.",
    "6e53bf4c35eb194f": [{ "t": "AccountEmail", "i": 1 }, "(으)로 로그인됨"],
    "674b98c1dbc67ba1": ["이전 로그인: ", { "t": "AccountEmail", "i": 1 }],
@@ -4327,7 +4399,7 @@ index 99f70945..78fb6211 100644
    "90f46dbf8782cfde": "연결",
    "90ad13e5c4703e22": "자동으로 돌아오려면 T3 데스크톱을 사용하세요",
    "2f056879bcdd3ef5": "로그인에 문제가 있나요?",
-@@ -8105,8 +8236,9 @@
+@@ -8105,8 +8240,9 @@
    "82af8a0e0d14fc69": "사용자 지정 검색 URL",
    "31d7676b713825e4": "검색어가 들어갈 위치에 %s를 사용하세요.",
    "a34a786b38317a5a": "%s를 포함한 http 또는 https URL을 입력하세요. 그 전까지는 DuckDuckGo로 검색합니다.",
@@ -4339,7 +4411,7 @@ index 99f70945..78fb6211 100644
    "90aa1603550454ad": "T3 Code에서 풀 리퀘스트 열기",
    "62017ef7b25bf4cd": "일부 환경에 기기 설정이 저장되지 않았습니다",
    "1fa14cc049b3d8bc": [["environments"], "을(를) 업데이트할 수 없습니다."],
-@@ -8286,7 +8418,7 @@
+@@ -8286,7 +8422,7 @@
    "86f7e91122095bfc": "제거",
    "89da12a8eaf7b246": [["command"], "의 when 절 편집"],
    "23cc5aaa9124554a": "명령",
@@ -4348,7 +4420,7 @@ index 99f70945..78fb6211 100644
    "a0fc44bac27fef26": "검색",
    "81675c35f60dde97": "새 단축키의 키 조합",
    "4db91e06263028d3": "새 단축키의 when 절 편집",
-@@ -8302,7 +8434,7 @@
+@@ -8302,7 +8438,7 @@
    "7baeba88b961ec4c": "환경 전체 설정입니다. 변경하려면 모든 프로젝트를 선택하세요.",
    "ba861fd9cbf4595e": "단축키를 변경하려면 환경을 연결하세요.",
    "d2579ef5c9a5da83": "이 연결로는 단축키를 볼 수 있지만 변경할 수는 없습니다.",
@@ -4357,7 +4429,7 @@ index 99f70945..78fb6211 100644
    "be1f3ea0fa490562": "두 조건이 모두 적용될 수 있으면 가장 최근에 일치한 바인딩이 우선합니다.",
    "bc73d7a0c9ccc021": "시각적으로 계속 편집하려면 위의 식을 수정하세요.",
    "7189314b73d9fe61": "할당되지 않음",
-@@ -8329,7 +8461,6 @@
+@@ -8329,7 +8465,6 @@
    "ce10c93218c1a0df": "스레드 그룹과 그 스레드를 그룹 아이콘 색상으로 물들입니다.",
    "76d55f86413808ad": "그룹 색상 배경",
    "0fe6e693462795bc": "베타 스레드 그룹 색조 색상 배경 강조 사이드바 tint colour background",
@@ -4365,7 +4437,7 @@ index 99f70945..78fb6211 100644
    "49bce89fbd863d75": "트레이에서 계속 실행",
    "53d1365efb943e75": "브라우저에서 실시간으로 지켜보고 승인한 메시지를 보낼 수 있는 게스트와 스레드를 공유합니다. 게스트 링크를 사용하려면 T3 Connect에 로그인하세요.",
    "8d64869059ad6f90": "게스트 링크",
-@@ -8416,25 +8547,25 @@
+@@ -8416,25 +8551,25 @@
    "0437f14dc850d81d": [["environment"], " 부하 기본 설정"],
    "a49a651079f9664d": "공유 프로젝트의 새 스레드는 각 머신의 기본 설정을 반영해 CPU와 메모리 여유가 가장 많은 머신에서 시작됩니다.",
    "eee9cceb562f819c": "이 설정을 변경할 수 없습니다.",
@@ -4397,7 +4469,7 @@ index 99f70945..78fb6211 100644
    "be21b2f58d2e4c60": "헤더 이름",
    "1894118c5ac15892": "변수 이름",
    "3bcdb4aa83c99ebf": "값",
-@@ -8442,7 +8573,7 @@
+@@ -8442,7 +8577,7 @@
    "9d81377ebcc1ad8c": [["name"], "의 값"],
    "305dbd9eab931373": "헤더 삭제",
    "a8f1086a51ee475d": "변수 삭제",
@@ -4406,7 +4478,7 @@ index 99f70945..78fb6211 100644
    "dc634d8a4725cea7": "URL",
    "6447d18e36447191": "헤더",
    "9cdd790f59a62a8e": "환경 변수",
-@@ -8452,8 +8583,8 @@
+@@ -8452,8 +8587,8 @@
    "8bc4b2121710b2ea": "클라이언트 등록",
    "5f35cdb6701a255d": "자동",
    "503855211a14e0ae": "수동",
@@ -4417,7 +4489,7 @@ index 99f70945..78fb6211 100644
    "43c1f0f9ff920a00": "클라이언트 ID",
    "c684ff9c409fc8c0": "클라이언트 시크릿",
    "2645be659a9140fb": "발급자(서버 자체가 아닌 경우)",
-@@ -8488,7 +8619,6 @@
+@@ -8488,7 +8623,6 @@
    "9c44d877725e13a7": "휴대폰이나 태블릿에서 서버에 연결하세요.",
    "a70037f5ab490816": [["store"], " 링크"],
    "cdcdc54a444a3636": "휴대폰 카메라로 스캔하세요.",
@@ -4425,7 +4497,7 @@ index 99f70945..78fb6211 100644
    "8f3543ce0f2efc8f": "알림을 사용하려면 HTTPS로 접속한 지원 브라우저나 데스크톱 앱이 필요합니다. 소리만 사용하는 옵션은 계속 사용할 수 있습니다.",
    "ef17f1556922239b": "이 브라우저에서는 알림을 사용할 수 없습니다. 소리만 사용하는 옵션은 계속 사용할 수 있습니다.",
    "9ee6f063bf6f5ed6": "브라우저 또는 시스템 설정에서 알림을 허용한 뒤 이 옵션을 다시 선택하세요. 소리만 사용하는 옵션은 계속 사용할 수 있습니다.",
-@@ -8776,7 +8906,7 @@
+@@ -8776,7 +8910,7 @@
    "8e728d2eab98cf3d": "인증 계속",
    "b21d1ed2a7aa12bc": "명령 편집",
    "45f3da96abae2650": "사용량에 표시",
@@ -4434,7 +4506,7 @@ index 99f70945..78fb6211 100644
    "7a011c17a2c1423b": "빠른 모드",
    "5d6fbee1bb17357c": "추론 없음",
    "e636ebfc847ff8c6": "이미 기본 제공되는 모델입니다.",
-@@ -8916,6 +9046,7 @@
+@@ -8916,6 +9050,7 @@
    "8c1ea46356f640a8": "제공자 상태 확인 간격 줄이기",
    "a36126c542953a4f": "제공자 상태 확인 간격(초)",
    "0992fd545f355637": "제공자 상태 확인 간격 늘리기",
@@ -4442,7 +4514,7 @@ index 99f70945..78fb6211 100644
    "676ecb4db84abd47": [["environment"], "에 설정된 CURSOR_API_KEY를 사용합니다."],
    "229961ee1c32a532": "제한된 권한",
    "1a0c999db1e9896a": "제공자 추가",
-@@ -8929,7 +9060,7 @@
+@@ -8929,7 +9064,7 @@
    "fb86ececef091faa": [["name"], "을(를) 관리하려면 이 환경을 업데이트하세요."],
    "558f3f297f08986b": [["name"], " 설치됨"],
    "0cfa6de6ef93102e": "아래 명령을 확인하세요.",
@@ -4451,7 +4523,7 @@ index 99f70945..78fb6211 100644
    "4737b0dad5c901c7": [["name"], " 확인 중입니다."],
    "2d2ebf90be26bf17": [["vendor"], "의 설치 프로그램을 실행하며, 셸 프로필도 변경될 수 있습니다."],
    "f069a45313594bae": [["environment"], "에 설치됩니다."],
-@@ -9503,6 +9634,8 @@
+@@ -9503,6 +9638,8 @@
    "ca14743711c0ef6a": "테마 설정을 복원할 수 없습니다",
    "6fe6f36c8f891637": "자동 정리까지의 비활성 일수",
    "6274c9c302ffafc6": "사이드바",
@@ -4460,7 +4532,7 @@ index 99f70945..78fb6211 100644
    "d3fcfd3978110b84": "프로젝트 그룹화 기본값으로 재설정",
    "dc07aa37cbf0c321": "프로젝트 그룹화",
    "2d56fec612cd7754": "프로젝트 순서 기본값으로 재설정",
-@@ -9607,11 +9740,11 @@
+@@ -9607,11 +9744,11 @@
    "191fbce0f977ee6b": "앱",
    "479399190a553894": "조직",
    "515276a96c03e6f4": ["이 환경은 ", ["organization"], "에서 관리합니다. 일부 설정과 기능은 해당 정책을 따릅니다."],
@@ -4474,7 +4546,7 @@ index 99f70945..78fb6211 100644
    "e39a57514be028e9": "검토",
    "7c0512387c3a42ea": "Stable",
    "3476687eaa175b32": "Nightly",
-@@ -10445,8 +10578,10 @@
+@@ -10445,8 +10582,10 @@
    "7f29049c25857579": ["로그아웃함: ", ["server"]],
    "50c4ca8304c74866": [["server"], "을(를) 삭제하지 못했습니다"],
    "e63d54d19bfab6c5": [["server"], " 삭제됨"],
@@ -4485,7 +4557,7 @@ index 99f70945..78fb6211 100644
    "68175de4e6df4d1d": [["server"], "을(를) 삭제할까요?"],
    "88159ef0732ea254": [["count", "plural", { "one": ["MCP 서버 ", ["count"], "개를 확인하세요"], "other": ["MCP 서버 ", ["count"], "개를 확인하세요"] }]],
    "7acaee18e3a7470e": [["provider"], "에서 로그인 필요"],
-@@ -10458,11 +10593,10 @@
+@@ -10458,11 +10597,10 @@
    "0e3fe0755dea4902": [["environment"], "에서 로그인 필요"],
    "54028c4f8c1efe1e": [["count"], "개 환경에서 로그인 필요"],
    "6da62d67c035a71b": [["environments"], " 확인 불가"],
@@ -4499,7 +4571,7 @@ index 99f70945..78fb6211 100644
    "62f675cebd956a18": "꺼짐",
    "e2ee6e4a9f2bcaaa": "설정에서 꺼져 있습니다. T3 Code가 로그인 정보를 계속 보관합니다.",
    "0462bb0803bc46c8": "로컬",
-@@ -10490,7 +10624,6 @@
+@@ -10490,7 +10628,6 @@
    "d2186474e9a34805": "서버",
    "e0f1789c4964d62c": "주소 또는 명령",
    "ce3e67b64d87bb9c": "로그아웃하는 중…",
@@ -4507,7 +4579,7 @@ index 99f70945..78fb6211 100644
    "7d15dc75ec276b91": "에이전트 설정을 읽는 중…",
    "14f96c8b70800339": "에이전트 설정을 읽지 못했습니다",
    "afa0931235ed3081": "MCP 서버를 찾지 못했습니다",
-@@ -10703,7 +10836,8 @@
+@@ -10703,7 +10840,8 @@
    "111dbc8f88feacff": "일치하는 언어가 없습니다.",
    "003aa9115365f752": "정렬 기준",
    "736406a96ddadcd8": "다운로드한 항목만",
@@ -4517,7 +4589,7 @@ index 99f70945..78fb6211 100644
    "0b5ab0399461fdbd": "기존 항목 사용",
    "790951b4fc82052f": "모델 테스트",
    "a3eda37e8d337ebb": "한 문장을 말해 보세요. 정리를 건너뛰므로 모델이 들은 그대로 확인할 수 있습니다.",
-@@ -11278,6 +11412,7 @@
+@@ -11278,6 +11416,7 @@
    "d1e37949be64f38d": "닫기",
    "38f796092bf8ccab": "닫기",
    "01b207e2441ffb52": "사이드바 표시",
@@ -4526,7 +4598,7 @@ index 99f70945..78fb6211 100644
    "8f4c3f16439debac": "사이드바 전환",
    "5e7d5c2a89f66d14": "끌어서 사이드바 크기 조정",
 diff --git a/apps/web/src/i18n/translations/pl.json b/apps/web/src/i18n/translations/pl.json
-index 80931a66..e40648bf 100644
+index 80931a66..597e5f5d 100644
 --- a/apps/web/src/i18n/translations/pl.json
 +++ b/apps/web/src/i18n/translations/pl.json
 @@ -5318,8 +5318,8 @@
@@ -4548,7 +4620,7 @@ index 80931a66..e40648bf 100644
    "f38cfff76578bff1": "Znajdź moje projekty",
    "1c90379ba4454864": "Pokaż też moje statystyki użycia z tych agentów, co może odczytać ich dane logowania w celu sprawdzenia limitów",
    "2b05cda909713662": ["Przeglądanie ", { "i": 1, "v": "v" }, " w poszukiwaniu projektów w Twojej historii…"],
-@@ -7639,6 +7639,136 @@
+@@ -7639,6 +7639,140 @@
    "02256f26e92f2669": "Niezgodność nazwy hosta certyfikatu",
    "2e5bc6ed57b6d15a": "Certyfikat wygasł lub nie jest jeszcze ważny",
    "b876ee71d05a685c": "Zbyt dużo przekierowań",
@@ -4633,11 +4705,14 @@ index 80931a66..e40648bf 100644
 +  "7e881813d241ece3": "Porcentaje de uso no disponible.",
 +  "7c182abc9c4b2a00": "Sin dato",
 +  "621f53f20eddee4a": "Uso",
++  "0209afb168dc36a8": ["Carpeta nueva · ", ["environment"]],
++  "2d4847d92ac7da21": "Carpeta nueva",
 +  "0bc88051de840cc4": "Archivados",
 +  "bba71efcdc294753": "Fijados",
 +  "e3c8adfb2397434f": "Recientes",
 +  "2297ba01e2853f68": "No se pudo guardar el proyecto. Revisa la conexión y los permisos.",
 +  "46425295124837fd": "Alta recibida. Espera a que se sincronice la lista.",
++  "62edc49caa6f4a10": "No se pudo crear la carpeta.",
 +  "6d96ebbd44041e20": "No se pudo actualizar el proyecto.",
 +  "77f068b2f5b7cea6": "Abrir carpeta",
 +  "6d282d5f09490483": "Buscar proyectos",
@@ -4652,14 +4727,15 @@ index 80931a66..e40648bf 100644
 +  "3f53208883aa2d7b": "Ver activos",
 +  "8086b5a9496f6d0e": "Abre una carpeta para usarla como espacio de trabajo.",
 +  "29e6cd6123853e1c": "Necesitas permisos de escritura para crear proyectos.",
++  "a58e81d945fddd6f": "Carpeta del proyecto",
 +  "7e9b7c077aa1601f": "Nombre del proyecto",
++  "e40c148f97445e15": "Modelo del arquitecto",
++  "2eed4634320b5cce": "Selecciona una carpeta disponible.",
 +  "e58a55f9b6a0e662": "Proyectos",
 +  "c03fb0f6950afc7c": "Nuevo proyecto",
 +  "333bff4541d93669": "Ajustes",
 +  "dd278673ed106eaf": "Abrir carpeta",
-+  "fdaa960c277c4fac": "Carpeta del proyecto",
 +  "f7d2e89e0dcedb8f": "Nombre",
-+  "ac95a5f062e3a872": "Modelo del arquitecto",
 +  "37bfa3b9c2a46663": "No hay modelos disponibles.",
 +  "da483d5837d16fb7": "Crear proyecto",
 +  "2da5006dd91f474e": "Prioridad",
@@ -4685,7 +4761,7 @@ index 80931a66..e40648bf 100644
    "38227f5b6b4c543f": "Otwórz ten prompt",
    "167cf684e9d85641": "Otwiera się jako wersja robocza. Nic nie zostanie uruchomione, dopóki nie naciśniesz Wyślij.",
    "7c0f0bd5e505a698": "Otwórz ten wątek",
-@@ -8523,7 +8653,7 @@
+@@ -8523,7 +8657,7 @@
    "76122d21c4e854f8": "Zacznij identyfikator od litery, a dalej używaj tylko liter, cyfr oraz znaków „-” i „_”.",
    "66832a3226e84f55": ["Inny dostawca używa już identyfikatora ", ["id"], ". Wybierz inny."],
    "ec1861cb511607a6": "Dodaj konto ChatGPT",
@@ -4694,7 +4770,7 @@ index 80931a66..e40648bf 100644
    "9c239cd8bbce4799": "Nazwa konta",
    "e15b371d6fbeeadd": "Wyświetlane na liście dostawców i w selektorze modeli.",
    "47ccc853f0820a36": "np. Osobiste lub Praca",
-@@ -8559,7 +8689,7 @@
+@@ -8559,7 +8693,7 @@
    "1b623443ebf74d30": "Dostawca",
    "bb51cc638d157ff8": "Codex CLI",
    "fc4d2ea1ab923309": ["Używa Codex CLI na ", ["environment"], " i jego logowania."],
@@ -4703,7 +4779,7 @@ index 80931a66..e40648bf 100644
    "8c82b755603a9f0b": "Jak uruchamiać Codex",
    "169e08ba80f5ac2b": "Ta sesja może wyświetlać dostawców, ale nie może zmieniać ich ustawień.",
    "20fb9b2fa519d081": "Już dodano",
-@@ -8643,7 +8773,8 @@
+@@ -8643,7 +8777,8 @@
    "ed11c79aa6b8865d": "Wyświetlanie poziomu rozumowania",
    "09e3374ce6e149d0": "Słowo (domyślnie)",
    "45b09710cf223ed7": "Ukryj na ekranie wykryte adresy e-mail, adresy IP i klucze API. Niektóre dane mogą pozostać widoczne. Wysyłany i kopiowany tekst pozostaje bez zmian.",
@@ -4713,7 +4789,7 @@ index 80931a66..e40648bf 100644
    "b39959839820cb3f": "Składaj matematykę LaTeX, taką jak $x^2$ albo \\[x^2\\], w wiadomościach i podglądach Markdown. Edytor zachowuje edytowalne źródło TeX.",
    "fbf55f7b88a7ed01": "Przywróć domyślne renderowanie matematyki",
    "a81738c75c1f0847": "Tryb transmisji",
-@@ -8790,8 +8921,8 @@
+@@ -8790,8 +8925,8 @@
    "cd5e05a529847cb4": "Nie udało się otworzyć ustawień systemowych. Spróbuj ponownie zezwolić.",
    "47fc369e9a4a7dd4": "Pełny dostęp do dysku",
    "a7d90441942c4c42": ["Odczytaj pliki cookie przeglądarki ", ["browser"], " na potrzeby tego importu."],
@@ -4724,7 +4800,7 @@ index 80931a66..e40648bf 100644
    "e4955b221bd7c8ed": "Osiągnięto limit profili. Wybierz istniejący profil, do którego chcesz zaimportować.",
    "85ad4f28189b521f": "Z",
    "d61bde17529b8cf1": "Do",
-@@ -8823,8 +8954,8 @@
+@@ -8823,8 +8958,8 @@
    "d6d2c6d7f90346d7": ["Zamknij ", { "i": 1, "v": "v" }, " aby zaimportować"],
    "9570ff190e6d1d9b": [{ "i": 1, "v": "v" }, " jest otwarta, więc jej pliki cookie nie mogą być jeszcze odczytane. Zamknij ją, a następnie kontynuuj."],
    "33e46d95a6e43975": "Zamknąłem ją",
@@ -4735,7 +4811,7 @@ index 80931a66..e40648bf 100644
    "defcbc970d66a405": ["Importuj z ", { "i": 1, "v": "v" }],
    "11b0461e33ff1463": ["Wybierz, które pliki cookie zaimportować dla ", { "i": 1, "v": "v" }, "."],
    "2860d54cde04d33f": "Importowanie plików cookie",
-@@ -8849,7 +8980,7 @@
+@@ -8849,7 +8984,7 @@
    "23c1cb8450787fa4": "Przygotowywanie zmian…",
    "e5303c69b96c06dc": "Przejrzyj zmiany",
    "c2ab637b0bf64772": "Łączenie z Twoim pulpitem…",
@@ -4744,7 +4820,7 @@ index 80931a66..e40648bf 100644
    "85474a0da7454f91": "Użyj pliku ustawień skrótów Twojego pulpitu. Niestandardowy parametr --config albo NIRI_CONFIG może zmienić jego położenie.",
    "b62fb1454a000d47": "Użyj pliku ustawień skrótów Twojego pulpitu. W Omarchy użyj własnego pliku powiązań, nie jego domyślnych.",
    "1fea9b88e86bfcea": ["Kopia zapasowa: ", ["path"]],
-@@ -8859,16 +8990,16 @@
+@@ -8859,16 +8994,16 @@
    "256a718904049152": "Skrót",
    "8e69f303e7e62311": "Naciśnij swój skrót. Esc anuluje.",
    "8ab8ef3dc5c9ccbe": "Tylko te zmiany zostaną zapisane. Zachowamy kopię zapasową.",
@@ -4764,7 +4840,7 @@ index 80931a66..e40648bf 100644
    "4bf700ad94c0c486": "Dodałem skrót",
    "d3885b2c71c0cca4": "Zmień konto ChatGPT",
    "74f2854431ae48ce": "Połącz ponownie z ChatGPT",
-@@ -8973,7 +9104,7 @@
+@@ -8973,7 +9108,7 @@
    "1f0e37c0f3c68f22": "Zawiera dane logowania tego konta. Cała reszta jest współdzielona z folderem konfiguracji.",
    "6e53bf4c35eb194f": ["Zalogowano jako ", { "t": "AccountEmail", "i": 1 }],
    "674b98c1dbc67ba1": ["Poprzednio zalogowano jako ", { "t": "AccountEmail", "i": 1 }],
@@ -4773,7 +4849,7 @@ index 80931a66..e40648bf 100644
    "90f46dbf8782cfde": "Połącz",
    "90ad13e5c4703e22": "Użyj T3 na komputerze do automatycznego powrotu",
    "2f056879bcdd3ef5": "Problemy z logowaniem?",
-@@ -9518,8 +9649,9 @@
+@@ -9518,8 +9653,9 @@
    "82af8a0e0d14fc69": "Niestandardowy adres URL wyszukiwania",
    "31d7676b713825e4": "Użyj %s tam, gdzie mają trafić szukane hasła.",
    "a34a786b38317a5a": "Podaj adres http lub https zawierający %s. Do tego czasu wyszukiwania używają DuckDuckGo.",
@@ -4785,7 +4861,7 @@ index 80931a66..e40648bf 100644
    "90aa1603550454ad": "Otwieraj pull requesty w T3 Code",
    "62017ef7b25bf4cd": "Ustawienia urządzenia niezapisane na wszystkich środowiskach",
    "1fa14cc049b3d8bc": ["Nie udało się zaktualizować ", ["environments"], "."],
-@@ -9699,7 +9831,7 @@
+@@ -9699,7 +9835,7 @@
    "86f7e91122095bfc": "Usuń",
    "89da12a8eaf7b246": ["Edytuj klauzulę when dla ", ["command"]],
    "23cc5aaa9124554a": "Polecenie",
@@ -4794,7 +4870,7 @@ index 80931a66..e40648bf 100644
    "a0fc44bac27fef26": "Szukaj",
    "81675c35f60dde97": "Skrót klawiszowy dla nowego skrótu klawiszowego",
    "4db91e06263028d3": "Edytuj klauzulę when dla nowego skrótu klawiszowego",
-@@ -9715,7 +9847,7 @@
+@@ -9715,7 +9851,7 @@
    "7baeba88b961ec4c": "Ustawienie dla całego środowiska. Wybierz Wszystkie projekty, aby je zmienić.",
    "ba861fd9cbf4595e": "Połącz środowisko, aby zmieniać skróty klawiszowe.",
    "d2579ef5c9a5da83": "To połączenie może wyświetlać skróty klawiszowe, ale nie może ich zmieniać.",
@@ -4803,7 +4879,7 @@ index 80931a66..e40648bf 100644
    "be1f3ea0fa490562": "Gdy oba warunki mogą wystąpić, wygrywa najnowszy pasujący skrót.",
    "bc73d7a0c9ccc021": "Popraw powyższe wyrażenie, aby dalej edytować wizualnie.",
    "7189314b73d9fe61": "Nieprzypisany",
-@@ -9742,7 +9874,6 @@
+@@ -9742,7 +9878,6 @@
    "ce10c93218c1a0df": "Zabarwia grupę wątków i jej wątki kolorem ikony grupy.",
    "76d55f86413808ad": "Tło w kolorze grupy",
    "0fe6e693462795bc": "beta grupa wątków odcień kolor tło wyróżnienie pasek boczny tint colour background",
@@ -4811,7 +4887,7 @@ index 80931a66..e40648bf 100644
    "49bce89fbd863d75": "Działaj dalej w zasobniku systemowym",
    "53d1365efb943e75": "Udostępnij wątek gościowi, który ogląda go na żywo w przeglądarce i wysyła wiadomości przez Ciebie zatwierdzane. Zaloguj się do T3 Connect, aby korzystać z linków gości.",
    "8d64869059ad6f90": "Linki dla gości",
-@@ -9835,25 +9966,25 @@
+@@ -9835,25 +9970,25 @@
    "0437f14dc850d81d": ["Preferencje obciążenia: ", ["environment"]],
    "a49a651079f9664d": "Nowe wątki we współdzielonych projektach uruchamiają się na komputerze z największą ilością wolnego CPU i pamięci, ważonym zgodnie z preferencjami każdego komputera.",
    "eee9cceb562f819c": "Nie udało się zmienić tego ustawienia.",
@@ -4843,7 +4919,7 @@ index 80931a66..e40648bf 100644
    "be21b2f58d2e4c60": "Nazwa nagłówka",
    "1894118c5ac15892": "Nazwa zmiennej",
    "3bcdb4aa83c99ebf": "Wartość",
-@@ -9861,7 +9992,7 @@
+@@ -9861,7 +9996,7 @@
    "9d81377ebcc1ad8c": ["Wartość ", ["name"]],
    "305dbd9eab931373": "Usuń nagłówek",
    "a8f1086a51ee475d": "Usuń zmienną",
@@ -4852,7 +4928,7 @@ index 80931a66..e40648bf 100644
    "dc634d8a4725cea7": "URL",
    "6447d18e36447191": "Nagłówki",
    "9cdd790f59a62a8e": "Zmienne środowiskowe",
-@@ -9871,8 +10002,8 @@
+@@ -9871,8 +10006,8 @@
    "8bc4b2121710b2ea": "Rejestracja klienta",
    "5f35cdb6701a255d": "Automatyczna",
    "503855211a14e0ae": "Ręczna",
@@ -4863,7 +4939,7 @@ index 80931a66..e40648bf 100644
    "43c1f0f9ff920a00": "ID klienta",
    "c684ff9c409fc8c0": "Sekret klienta",
    "2645be659a9140fb": "Wystawca, jeśli inny niż serwer",
-@@ -9907,7 +10038,6 @@
+@@ -9907,7 +10042,6 @@
    "9c44d877725e13a7": "Połącz się ze swoim serwerem z telefonu lub tabletu.",
    "a70037f5ab490816": ["Link ", ["store"]],
    "cdcdc54a444a3636": "Zeskanuj aparatem telefonu.",
@@ -4871,7 +4947,7 @@ index 80931a66..e40648bf 100644
    "8f3543ce0f2efc8f": "Powiadomienia wymagają obsługiwanej przeglądarki przez HTTPS lub aplikacji pulpitowej. Sam dźwięk nadal jest dostępny.",
    "ef17f1556922239b": "Powiadomienia są niedostępne w tej przeglądarce. Sam dźwięk nadal jest dostępny.",
    "9ee6f063bf6f5ed6": "Zezwól na powiadomienia w ustawieniach przeglądarki lub systemu, a potem wybierz tę opcję ponownie. Sam dźwięk nadal jest dostępny.",
-@@ -10195,7 +10325,7 @@
+@@ -10195,7 +10329,7 @@
    "8e728d2eab98cf3d": "Kontynuuj uwierzytelnianie",
    "b21d1ed2a7aa12bc": "Edytuj polecenie",
    "45f3da96abae2650": "Pokaż w sekcji Użycie",
@@ -4880,7 +4956,7 @@ index 80931a66..e40648bf 100644
    "7a011c17a2c1423b": "Tryb szybki",
    "5d6fbee1bb17357c": "Bez rozumowania",
    "e636ebfc847ff8c6": "Ten model jest już wbudowany.",
-@@ -10335,6 +10465,7 @@
+@@ -10335,6 +10469,7 @@
    "8c1ea46356f640a8": "Zmniejsz interwał sprawdzania kondycji dostawcy",
    "a36126c542953a4f": "Interwał sprawdzania kondycji dostawcy w sekundach",
    "0992fd545f355637": "Zwiększ interwał sprawdzania kondycji dostawcy",
@@ -4888,7 +4964,7 @@ index 80931a66..e40648bf 100644
    "676ecb4db84abd47": ["Używa CURSOR_API_KEY ustawionego w ", ["environment"], "."],
    "229961ee1c32a532": "Ograniczone uprawnienia",
    "1a0c999db1e9896a": "Dodaj dostawcę",
-@@ -10348,7 +10479,7 @@
+@@ -10348,7 +10483,7 @@
    "fb86ececef091faa": ["Zaktualizuj to środowisko, aby zarządzać ", ["name"], "."],
    "558f3f297f08986b": ["Zainstalowano ", ["name"]],
    "0cfa6de6ef93102e": "Sprawdź polecenie poniżej.",
@@ -4897,7 +4973,7 @@ index 80931a66..e40648bf 100644
    "4737b0dad5c901c7": ["Sprawdzanie ", ["name"], "."],
    "2d2ebf90be26bf17": ["Uruchamia instalator firmy ", ["vendor"], ", który może też zmienić profil powłoki."],
    "f069a45313594bae": ["Instaluje się na ", ["environment"], "."],
-@@ -10926,6 +11057,8 @@
+@@ -10926,6 +11061,8 @@
    "ca14743711c0ef6a": "Nie udało się przywrócić ustawień motywu",
    "6fe6f36c8f891637": "Dni bezczynności przed automatycznym dokończeniem",
    "6274c9c302ffafc6": "Pasek boczny",
@@ -4906,7 +4982,7 @@ index 80931a66..e40648bf 100644
    "d3fcfd3978110b84": "Zresetuj grupowanie projektów do domyślnego",
    "dc07aa37cbf0c321": "Grupowanie projektów",
    "2d56fec612cd7754": "Zresetuj kolejność projektów do domyślnej",
-@@ -11030,11 +11163,11 @@
+@@ -11030,11 +11167,11 @@
    "191fbce0f977ee6b": "Aplikacja",
    "479399190a553894": "Organizacja",
    "515276a96c03e6f4": ["To środowisko jest zarządzane przez ", ["organization"], ". Niektóre ustawienia i funkcje podlegają jej zasadom."],
@@ -4920,7 +4996,7 @@ index 80931a66..e40648bf 100644
    "e39a57514be028e9": "Przegląd",
    "7c0512387c3a42ea": "Stable",
    "3476687eaa175b32": "Nightly",
-@@ -11884,8 +12017,10 @@
+@@ -11884,8 +12021,10 @@
    "7f29049c25857579": ["Wylogowano z ", ["server"]],
    "50c4ca8304c74866": ["Nie udało się usunąć ", ["server"]],
    "e63d54d19bfab6c5": ["Usunięto ", ["server"]],
@@ -4931,7 +5007,7 @@ index 80931a66..e40648bf 100644
    "68175de4e6df4d1d": ["Usunąć ", ["server"], "?"],
    "88159ef0732ea254": [["count", "plural", { "one": [["count"], " serwer MCP wymaga uwagi"], "other": ["Serwery MCP wymagające uwagi (", ["count"], ")"], "few": [["count"], " serwery MCP wymagają uwagi"], "many": [["count"], " serwerów MCP wymaga uwagi"] }]],
    "7acaee18e3a7470e": ["Wymagane logowanie w ", ["provider"]],
-@@ -11897,11 +12032,10 @@
+@@ -11897,11 +12036,10 @@
    "0e3fe0755dea4902": ["Wymaga logowania w ", ["environment"]],
    "54028c4f8c1efe1e": ["Wymaga logowania w ", ["count"], " środowiskach"],
    "6da62d67c035a71b": ["Nie udało się sprawdzić: ", ["environments"]],
@@ -4945,7 +5021,7 @@ index 80931a66..e40648bf 100644
    "62f675cebd956a18": "Wyłączony",
    "e2ee6e4a9f2bcaaa": "Wyłączony w ustawieniach. T3 Code nadal przechowuje logowanie.",
    "0462bb0803bc46c8": "Lokalny",
-@@ -11929,7 +12063,6 @@
+@@ -11929,7 +12067,6 @@
    "d2186474e9a34805": "Serwer",
    "e0f1789c4964d62c": "Adres lub polecenie",
    "ce3e67b64d87bb9c": "Wylogowywanie…",
@@ -4953,7 +5029,7 @@ index 80931a66..e40648bf 100644
    "7d15dc75ec276b91": "Odczytywanie konfiguracji agentów…",
    "14f96c8b70800339": "Nie udało się odczytać konfiguracji agentów",
    "afa0931235ed3081": "Nie znaleziono serwerów MCP",
-@@ -12142,7 +12275,8 @@
+@@ -12142,7 +12279,8 @@
    "111dbc8f88feacff": "Brak pasujących języków.",
    "003aa9115365f752": "Sortuj według",
    "736406a96ddadcd8": "Tylko pobrane",
@@ -4963,7 +5039,7 @@ index 80931a66..e40648bf 100644
    "0b5ab0399461fdbd": "Użyj istniejącego",
    "790951b4fc82052f": "Przetestuj model",
    "a3eda37e8d337ebb": "Powiedz zdanie. Czyszczenie jest pomijane, więc widzisz dokładnie to, co usłyszał model.",
-@@ -12764,6 +12898,7 @@
+@@ -12764,6 +12902,7 @@
    "d1e37949be64f38d": "Zamknij",
    "38f796092bf8ccab": "Zamknij",
    "01b207e2441ffb52": "Pokaż panel boczny",
@@ -4972,7 +5048,7 @@ index 80931a66..e40648bf 100644
    "8f4c3f16439debac": "Przełącz panel boczny",
    "5e7d5c2a89f66d14": "Przeciągnij, aby zmienić rozmiar panelu bocznego",
 diff --git a/apps/web/src/i18n/translations/pt-BR.json b/apps/web/src/i18n/translations/pt-BR.json
-index 5e9a7fe2..55fc2786 100644
+index 5e9a7fe2..f4f60878 100644
 --- a/apps/web/src/i18n/translations/pt-BR.json
 +++ b/apps/web/src/i18n/translations/pt-BR.json
 @@ -4773,8 +4773,8 @@
@@ -4994,7 +5070,7 @@ index 5e9a7fe2..55fc2786 100644
    "f38cfff76578bff1": "Encontrar meus projetos",
    "1c90379ba4454864": "Mostrar também minhas estatísticas de uso desses agentes, o que pode ler o login deles para verificar limites",
    "2b05cda909713662": ["Procurando projetos no seu histórico do ", { "i": 1, "v": "v" }, "…"],
-@@ -7037,6 +7037,136 @@
+@@ -7037,6 +7037,140 @@
    "02256f26e92f2669": "O nome do host não corresponde ao certificado",
    "2e5bc6ed57b6d15a": "O certificado expirou ou ainda não é válido",
    "b876ee71d05a685c": "Redirecionamentos demais",
@@ -5079,11 +5155,14 @@ index 5e9a7fe2..55fc2786 100644
 +  "7e881813d241ece3": "Porcentaje de uso no disponible.",
 +  "7c182abc9c4b2a00": "Sin dato",
 +  "621f53f20eddee4a": "Uso",
++  "0209afb168dc36a8": ["Carpeta nueva · ", ["environment"]],
++  "2d4847d92ac7da21": "Carpeta nueva",
 +  "0bc88051de840cc4": "Archivados",
 +  "bba71efcdc294753": "Fijados",
 +  "e3c8adfb2397434f": "Recientes",
 +  "2297ba01e2853f68": "No se pudo guardar el proyecto. Revisa la conexión y los permisos.",
 +  "46425295124837fd": "Alta recibida. Espera a que se sincronice la lista.",
++  "62edc49caa6f4a10": "No se pudo crear la carpeta.",
 +  "6d96ebbd44041e20": "No se pudo actualizar el proyecto.",
 +  "77f068b2f5b7cea6": "Abrir carpeta",
 +  "6d282d5f09490483": "Buscar proyectos",
@@ -5098,14 +5177,15 @@ index 5e9a7fe2..55fc2786 100644
 +  "3f53208883aa2d7b": "Ver activos",
 +  "8086b5a9496f6d0e": "Abre una carpeta para usarla como espacio de trabajo.",
 +  "29e6cd6123853e1c": "Necesitas permisos de escritura para crear proyectos.",
++  "a58e81d945fddd6f": "Carpeta del proyecto",
 +  "7e9b7c077aa1601f": "Nombre del proyecto",
++  "e40c148f97445e15": "Modelo del arquitecto",
++  "2eed4634320b5cce": "Selecciona una carpeta disponible.",
 +  "e58a55f9b6a0e662": "Proyectos",
 +  "c03fb0f6950afc7c": "Nuevo proyecto",
 +  "333bff4541d93669": "Ajustes",
 +  "dd278673ed106eaf": "Abrir carpeta",
-+  "fdaa960c277c4fac": "Carpeta del proyecto",
 +  "f7d2e89e0dcedb8f": "Nombre",
-+  "ac95a5f062e3a872": "Modelo del arquitecto",
 +  "37bfa3b9c2a46663": "No hay modelos disponibles.",
 +  "da483d5837d16fb7": "Crear proyecto",
 +  "2da5006dd91f474e": "Prioridad",
@@ -5131,7 +5211,7 @@ index 5e9a7fe2..55fc2786 100644
    "38227f5b6b4c543f": "Abrir este prompt",
    "167cf684e9d85641": "Ele abre como rascunho. Nada roda até você pressionar Enviar.",
    "7c0f0bd5e505a698": "Abrir esta thread",
-@@ -7852,7 +7982,7 @@
+@@ -7852,7 +7986,7 @@
    "76122d21c4e854f8": "O ID precisa começar com uma letra e usar só letras, dígitos, '-' ou '_'.",
    "66832a3226e84f55": ["Outro provedor já usa o ID ", ["id"], ". Escolha um diferente."],
    "ec1861cb511607a6": "Adicionar conta do ChatGPT",
@@ -5140,7 +5220,7 @@ index 5e9a7fe2..55fc2786 100644
    "9c239cd8bbce4799": "Nome da conta",
    "e15b371d6fbeeadd": "Exibido na lista de provedores e no seletor de modelos.",
    "47ccc853f0820a36": "ex.: Pessoal ou Trabalho",
-@@ -7888,7 +8018,7 @@
+@@ -7888,7 +8022,7 @@
    "1b623443ebf74d30": "Provedor",
    "bb51cc638d157ff8": "CLI do Codex",
    "fc4d2ea1ab923309": ["Usa a CLI do Codex em ", ["environment"], " e o login dela."],
@@ -5149,7 +5229,7 @@ index 5e9a7fe2..55fc2786 100644
    "8c82b755603a9f0b": "Como executar o Codex",
    "169e08ba80f5ac2b": "Esta sessão pode ver os provedores, mas não pode alterar as configurações deles.",
    "20fb9b2fa519d081": "Já adicionado",
-@@ -7972,7 +8102,8 @@
+@@ -7972,7 +8106,8 @@
    "ed11c79aa6b8865d": "Exibição do esforço",
    "09e3374ce6e149d0": "Palavra (padrão)",
    "45b09710cf223ed7": "Oculta na tela os e-mails, endereços IP e chaves de API detectados. Alguns detalhes podem continuar visíveis. O texto enviado e copiado permanece inalterado.",
@@ -5159,7 +5239,7 @@ index 5e9a7fe2..55fc2786 100644
    "b39959839820cb3f": "Formata matemática em LaTeX, como $x^2$ ou \\[x^2\\], nas mensagens e nas pré-visualizações de Markdown. O editor de mensagens mantém o código TeX editável.",
    "fbf55f7b88a7ed01": "Redefinir a renderização de matemática para o padrão",
    "a81738c75c1f0847": "Modo de transmissão",
-@@ -8119,8 +8250,8 @@
+@@ -8119,8 +8254,8 @@
    "cd5e05a529847cb4": "Não foi possível abrir as Configurações do Sistema. Tente Permitir novamente.",
    "47fc369e9a4a7dd4": "Acesso Total ao Disco",
    "a7d90441942c4c42": ["Ler os cookies do ", ["browser"], " para esta importação."],
@@ -5170,7 +5250,7 @@ index 5e9a7fe2..55fc2786 100644
    "e4955b221bd7c8ed": "Você atingiu o limite de perfis. Escolha um perfil existente para importar.",
    "85ad4f28189b521f": "De",
    "d61bde17529b8cf1": "Para",
-@@ -8141,8 +8272,8 @@
+@@ -8141,8 +8276,8 @@
    "d6d2c6d7f90346d7": ["Feche o ", { "i": 1, "v": "v" }, " para importar"],
    "9570ff190e6d1d9b": [{ "i": 1, "v": "v" }, " está aberto, então os cookies dele ainda não podem ser lidos. Feche-o e continue."],
    "33e46d95a6e43975": "Já fechei",
@@ -5181,7 +5261,7 @@ index 5e9a7fe2..55fc2786 100644
    "defcbc970d66a405": ["Importar do ", { "i": 1, "v": "v" }],
    "11b0461e33ff1463": ["Escolha quais cookies importar para ", { "i": 1, "v": "v" }, "."],
    "2860d54cde04d33f": "Importando cookies",
-@@ -8167,7 +8298,7 @@
+@@ -8167,7 +8302,7 @@
    "23c1cb8450787fa4": "Preparando as alterações…",
    "e5303c69b96c06dc": "Revisar alterações",
    "c2ab637b0bf64772": "Conectando ao seu desktop…",
@@ -5190,7 +5270,7 @@ index 5e9a7fe2..55fc2786 100644
    "85474a0da7454f91": "Use o arquivo de configuração de atalhos do seu desktop. Um --config personalizado ou NIRI_CONFIG pode mudar o local dele.",
    "b62fb1454a000d47": "Use o arquivo de configuração de atalhos do seu desktop. No Omarchy, use seu próprio arquivo de bindings, não os padrões dele.",
    "1fea9b88e86bfcea": ["Backup: ", ["path"]],
-@@ -8177,16 +8308,16 @@
+@@ -8177,16 +8312,16 @@
    "256a718904049152": "Atalho",
    "8e69f303e7e62311": "Pressione seu atalho. Esc cancela.",
    "8ab8ef3dc5c9ccbe": "Só estas alterações serão salvas. Vamos manter um backup.",
@@ -5210,7 +5290,7 @@ index 5e9a7fe2..55fc2786 100644
    "4bf700ad94c0c486": "Já adicionei o atalho",
    "d3885b2c71c0cca4": "Trocar de conta do ChatGPT",
    "74f2854431ae48ce": "Reconectar o ChatGPT",
-@@ -8291,7 +8422,7 @@
+@@ -8291,7 +8426,7 @@
    "1f0e37c0f3c68f22": "Contém o login desta conta. Todo o resto é compartilhado com a pasta de configuração.",
    "6e53bf4c35eb194f": ["Conectado como ", { "t": "AccountEmail", "i": 1 }],
    "674b98c1dbc67ba1": ["Conectado anteriormente como ", { "t": "AccountEmail", "i": 1 }],
@@ -5219,7 +5299,7 @@ index 5e9a7fe2..55fc2786 100644
    "90f46dbf8782cfde": "Conectar",
    "90ad13e5c4703e22": "Use o T3 para desktop para voltar automaticamente",
    "2f056879bcdd3ef5": "Problemas para entrar?",
-@@ -8823,8 +8954,9 @@
+@@ -8823,8 +8958,9 @@
    "82af8a0e0d14fc69": "URL de pesquisa personalizada",
    "31d7676b713825e4": "Use %s onde entram os termos de pesquisa.",
    "a34a786b38317a5a": "Informe uma URL http ou https que contenha %s. Até lá, as pesquisas usam o DuckDuckGo.",
@@ -5231,7 +5311,7 @@ index 5e9a7fe2..55fc2786 100644
    "90aa1603550454ad": "Abrir pull requests no T3 Code",
    "62017ef7b25bf4cd": "Configurações de dispositivo não salvas em todos os ambientes",
    "1fa14cc049b3d8bc": ["Não foi possível atualizar ", ["environments"], "."],
-@@ -9004,7 +9136,7 @@
+@@ -9004,7 +9140,7 @@
    "86f7e91122095bfc": "Remover",
    "89da12a8eaf7b246": ["Editar cláusula when de ", ["command"]],
    "23cc5aaa9124554a": "Comando",
@@ -5240,7 +5320,7 @@ index 5e9a7fe2..55fc2786 100644
    "a0fc44bac27fef26": "Pesquisar",
    "81675c35f60dde97": "Atalho de teclado do novo atalho",
    "4db91e06263028d3": "Editar a cláusula when do novo atalho de teclado",
-@@ -9020,7 +9152,7 @@
+@@ -9020,7 +9156,7 @@
    "7baeba88b961ec4c": "Configuração do ambiente inteiro. Selecione Todos os projetos para alterá-la.",
    "ba861fd9cbf4595e": "Conecte um ambiente para alterar os atalhos de teclado.",
    "d2579ef5c9a5da83": "Esta conexão pode ver os atalhos de teclado, mas não alterá-los.",
@@ -5249,7 +5329,7 @@ index 5e9a7fe2..55fc2786 100644
    "be1f3ea0fa490562": "O atalho correspondente mais recente vence quando as duas condições se aplicam.",
    "bc73d7a0c9ccc021": "Corrija a expressão acima para continuar editando visualmente.",
    "7189314b73d9fe61": "Não atribuído",
-@@ -9047,7 +9179,6 @@
+@@ -9047,7 +9183,6 @@
    "ce10c93218c1a0df": "Tinge um grupo de threads e suas threads com a cor do ícone do grupo.",
    "76d55f86413808ad": "Fundo com a cor do grupo",
    "0fe6e693462795bc": "beta grupo threads tom cor fundo destaque barra lateral tint colour background",
@@ -5257,7 +5337,7 @@ index 5e9a7fe2..55fc2786 100644
    "49bce89fbd863d75": "Continuar em execução na bandeja",
    "53d1365efb943e75": "Compartilhe uma thread com um convidado que a acompanha ao vivo no navegador e envia mensagens que você aprova. Entre no T3 Connect para usar links de convidado.",
    "8d64869059ad6f90": "Links de convidado",
-@@ -9134,25 +9265,25 @@
+@@ -9134,25 +9269,25 @@
    "0437f14dc850d81d": ["Preferência de carga de ", ["environment"]],
    "a49a651079f9664d": "Novas threads em projetos compartilhados começam na máquina com mais CPU e memória livres, ponderado pela preferência de cada máquina.",
    "eee9cceb562f819c": "Não foi possível alterar esta configuração.",
@@ -5289,7 +5369,7 @@ index 5e9a7fe2..55fc2786 100644
    "be21b2f58d2e4c60": "Nome do cabeçalho",
    "1894118c5ac15892": "Nome da variável",
    "3bcdb4aa83c99ebf": "Valor",
-@@ -9160,7 +9291,7 @@
+@@ -9160,7 +9295,7 @@
    "9d81377ebcc1ad8c": ["Valor de ", ["name"]],
    "305dbd9eab931373": "Remover cabeçalho",
    "a8f1086a51ee475d": "Remover variável",
@@ -5298,7 +5378,7 @@ index 5e9a7fe2..55fc2786 100644
    "dc634d8a4725cea7": "URL",
    "6447d18e36447191": "Cabeçalhos",
    "9cdd790f59a62a8e": "Variáveis de ambiente",
-@@ -9170,8 +9301,8 @@
+@@ -9170,8 +9305,8 @@
    "8bc4b2121710b2ea": "Registro do cliente",
    "5f35cdb6701a255d": "Automático",
    "503855211a14e0ae": "Manual",
@@ -5309,7 +5389,7 @@ index 5e9a7fe2..55fc2786 100644
    "43c1f0f9ff920a00": "ID do cliente",
    "c684ff9c409fc8c0": "Segredo do cliente",
    "2645be659a9140fb": "Emissor, se não for o do servidor",
-@@ -9206,7 +9337,6 @@
+@@ -9206,7 +9341,6 @@
    "9c44d877725e13a7": "Conecte-se ao seu servidor pelo celular ou tablet.",
    "a70037f5ab490816": ["Link da ", ["store"]],
    "cdcdc54a444a3636": "Escaneie com a câmera do celular.",
@@ -5317,7 +5397,7 @@ index 5e9a7fe2..55fc2786 100644
    "8f3543ce0f2efc8f": "As notificações exigem um navegador compatível via HTTPS ou o app desktop. A opção só som continua disponível.",
    "ef17f1556922239b": "As notificações não estão disponíveis neste navegador. A opção só som continua disponível.",
    "9ee6f063bf6f5ed6": "Permita notificações nas configurações do navegador ou do sistema e escolha esta opção novamente. A opção só som continua disponível.",
-@@ -9494,7 +9624,7 @@
+@@ -9494,7 +9628,7 @@
    "8e728d2eab98cf3d": "Continuar autenticação",
    "b21d1ed2a7aa12bc": "Editar comando",
    "45f3da96abae2650": "Mostrar em Uso",
@@ -5326,7 +5406,7 @@ index 5e9a7fe2..55fc2786 100644
    "7a011c17a2c1423b": "Modo rápido",
    "5d6fbee1bb17357c": "Sem raciocínio",
    "e636ebfc847ff8c6": "Esse modelo já é integrado.",
-@@ -9634,6 +9764,7 @@
+@@ -9634,6 +9768,7 @@
    "8c1ea46356f640a8": "Diminuir o intervalo de verificação dos provedores",
    "a36126c542953a4f": "Intervalo de verificação dos provedores em segundos",
    "0992fd545f355637": "Aumentar o intervalo de verificação dos provedores",
@@ -5334,7 +5414,7 @@ index 5e9a7fe2..55fc2786 100644
    "676ecb4db84abd47": ["Usa a CURSOR_API_KEY definida em ", ["environment"], "."],
    "229961ee1c32a532": "Permissões limitadas",
    "1a0c999db1e9896a": "Adicionar provedor",
-@@ -9647,7 +9778,7 @@
+@@ -9647,7 +9782,7 @@
    "fb86ececef091faa": ["Atualize este ambiente para gerenciar o ", ["name"], "."],
    "558f3f297f08986b": [["name"], " instalado"],
    "0cfa6de6ef93102e": "Verifique o comando abaixo.",
@@ -5343,7 +5423,7 @@ index 5e9a7fe2..55fc2786 100644
    "4737b0dad5c901c7": ["Verificando o ", ["name"], "."],
    "2d2ebf90be26bf17": ["Executa o instalador da ", ["vendor"], ", que também pode alterar seu perfil do shell."],
    "f069a45313594bae": ["Instala em ", ["environment"], "."],
-@@ -10221,6 +10352,8 @@
+@@ -10221,6 +10356,8 @@
    "ca14743711c0ef6a": "Não foi possível restaurar as configurações de tema",
    "6fe6f36c8f891637": "Dias de inatividade antes de concluir automaticamente",
    "6274c9c302ffafc6": "Barra lateral",
@@ -5352,7 +5432,7 @@ index 5e9a7fe2..55fc2786 100644
    "d3fcfd3978110b84": "Redefinir o agrupamento de projetos para o padrão",
    "dc07aa37cbf0c321": "Agrupamento de projetos",
    "2d56fec612cd7754": "Redefinir a ordem dos projetos para o padrão",
-@@ -10325,11 +10458,11 @@
+@@ -10325,11 +10462,11 @@
    "191fbce0f977ee6b": "App",
    "479399190a553894": "Organização",
    "515276a96c03e6f4": ["Este ambiente é gerenciado por ", ["organization"], ". Algumas configurações e recursos seguem a política dela."],
@@ -5366,7 +5446,7 @@ index 5e9a7fe2..55fc2786 100644
    "e39a57514be028e9": "Revisar",
    "7c0512387c3a42ea": "Estável",
    "3476687eaa175b32": "Nightly",
-@@ -11163,8 +11296,10 @@
+@@ -11163,8 +11300,10 @@
    "7f29049c25857579": ["Você saiu de ", ["server"]],
    "50c4ca8304c74866": ["Não foi possível remover ", ["server"]],
    "e63d54d19bfab6c5": [["server"], " removido"],
@@ -5377,7 +5457,7 @@ index 5e9a7fe2..55fc2786 100644
    "68175de4e6df4d1d": ["Remover ", ["server"], "?"],
    "88159ef0732ea254": [["count", "plural", { "one": [["count"], " servidor MCP precisa de atenção"], "other": [["count"], " servidores MCP precisam de atenção"] }]],
    "7acaee18e3a7470e": ["É preciso entrar em ", ["provider"]],
-@@ -11176,11 +11311,10 @@
+@@ -11176,11 +11315,10 @@
    "0e3fe0755dea4902": ["Precisa de login em ", ["environment"]],
    "54028c4f8c1efe1e": ["Precisa de login em ", ["count"], " ambientes"],
    "6da62d67c035a71b": ["Não foi possível verificar ", ["environments"]],
@@ -5391,7 +5471,7 @@ index 5e9a7fe2..55fc2786 100644
    "62f675cebd956a18": "Desativado",
    "e2ee6e4a9f2bcaaa": "Desativado nas configurações. O T3 Code ainda mantém o login.",
    "0462bb0803bc46c8": "Local",
-@@ -11208,7 +11342,6 @@
+@@ -11208,7 +11346,6 @@
    "d2186474e9a34805": "Servidor",
    "e0f1789c4964d62c": "Endereço ou comando",
    "ce3e67b64d87bb9c": "Saindo…",
@@ -5399,7 +5479,7 @@ index 5e9a7fe2..55fc2786 100644
    "7d15dc75ec276b91": "Lendo as configurações dos seus agentes…",
    "14f96c8b70800339": "Não foi possível ler as configurações dos seus agentes",
    "afa0931235ed3081": "Nenhum servidor MCP encontrado",
-@@ -11421,7 +11554,8 @@
+@@ -11421,7 +11558,8 @@
    "111dbc8f88feacff": "Nenhum idioma corresponde.",
    "003aa9115365f752": "Ordenar por",
    "736406a96ddadcd8": "Só baixados",
@@ -5409,7 +5489,7 @@ index 5e9a7fe2..55fc2786 100644
    "0b5ab0399461fdbd": "Usar existente",
    "790951b4fc82052f": "Testar modelo",
    "a3eda37e8d337ebb": "Diga uma frase. A limpeza é ignorada, então você vê exatamente o que o modelo ouviu.",
-@@ -11996,6 +12130,7 @@
+@@ -11996,6 +12134,7 @@
    "d1e37949be64f38d": "Fechar",
    "38f796092bf8ccab": "Fechar",
    "01b207e2441ffb52": "Mostrar barra lateral",
@@ -5418,7 +5498,7 @@ index 5e9a7fe2..55fc2786 100644
    "8f4c3f16439debac": "Alternar barra lateral",
    "5e7d5c2a89f66d14": "Arraste para redimensionar a barra lateral",
 diff --git a/apps/web/src/i18n/translations/ru.json b/apps/web/src/i18n/translations/ru.json
-index ead24dd3..7e901eeb 100644
+index ead24dd3..bb0c7408 100644
 --- a/apps/web/src/i18n/translations/ru.json
 +++ b/apps/web/src/i18n/translations/ru.json
 @@ -5206,8 +5206,8 @@
@@ -5440,7 +5520,7 @@ index ead24dd3..7e901eeb 100644
    "f38cfff76578bff1": "Найти мои проекты",
    "1c90379ba4454864": "Также показывать статистику использования этих агентов — для проверки лимитов могут читаться их данные входа",
    "2b05cda909713662": ["Поиск проектов в истории ", { "i": 1, "v": "v" }, "…"],
-@@ -7529,6 +7529,136 @@
+@@ -7529,6 +7529,140 @@
    "02256f26e92f2669": "Имя хоста не совпадает с сертификатом",
    "2e5bc6ed57b6d15a": "Сертификат истёк или ещё не действителен",
    "b876ee71d05a685c": "Слишком много перенаправлений",
@@ -5525,11 +5605,14 @@ index ead24dd3..7e901eeb 100644
 +  "7e881813d241ece3": "Porcentaje de uso no disponible.",
 +  "7c182abc9c4b2a00": "Sin dato",
 +  "621f53f20eddee4a": "Uso",
++  "0209afb168dc36a8": ["Carpeta nueva · ", ["environment"]],
++  "2d4847d92ac7da21": "Carpeta nueva",
 +  "0bc88051de840cc4": "Archivados",
 +  "bba71efcdc294753": "Fijados",
 +  "e3c8adfb2397434f": "Recientes",
 +  "2297ba01e2853f68": "No se pudo guardar el proyecto. Revisa la conexión y los permisos.",
 +  "46425295124837fd": "Alta recibida. Espera a que se sincronice la lista.",
++  "62edc49caa6f4a10": "No se pudo crear la carpeta.",
 +  "6d96ebbd44041e20": "No se pudo actualizar el proyecto.",
 +  "77f068b2f5b7cea6": "Abrir carpeta",
 +  "6d282d5f09490483": "Buscar proyectos",
@@ -5544,14 +5627,15 @@ index ead24dd3..7e901eeb 100644
 +  "3f53208883aa2d7b": "Ver activos",
 +  "8086b5a9496f6d0e": "Abre una carpeta para usarla como espacio de trabajo.",
 +  "29e6cd6123853e1c": "Necesitas permisos de escritura para crear proyectos.",
++  "a58e81d945fddd6f": "Carpeta del proyecto",
 +  "7e9b7c077aa1601f": "Nombre del proyecto",
++  "e40c148f97445e15": "Modelo del arquitecto",
++  "2eed4634320b5cce": "Selecciona una carpeta disponible.",
 +  "e58a55f9b6a0e662": "Proyectos",
 +  "c03fb0f6950afc7c": "Nuevo proyecto",
 +  "333bff4541d93669": "Ajustes",
 +  "dd278673ed106eaf": "Abrir carpeta",
-+  "fdaa960c277c4fac": "Carpeta del proyecto",
 +  "f7d2e89e0dcedb8f": "Nombre",
-+  "ac95a5f062e3a872": "Modelo del arquitecto",
 +  "37bfa3b9c2a46663": "No hay modelos disponibles.",
 +  "da483d5837d16fb7": "Crear proyecto",
 +  "2da5006dd91f474e": "Prioridad",
@@ -5577,7 +5661,7 @@ index ead24dd3..7e901eeb 100644
    "38227f5b6b4c543f": "Открыть этот промпт",
    "167cf684e9d85641": "Он откроется как черновик. Ничего не запустится, пока вы не нажмёте «Отправить».",
    "7c0f0bd5e505a698": "Открыть этот тред",
-@@ -8436,7 +8566,7 @@
+@@ -8436,7 +8570,7 @@
    "76122d21c4e854f8": "ID должен начинаться с буквы и содержать только буквы, цифры, '-' или '_'.",
    "66832a3226e84f55": ["ID ", ["id"], " уже занят другим провайдером. Выберите другой."],
    "ec1861cb511607a6": "Добавить аккаунт ChatGPT",
@@ -5586,7 +5670,7 @@ index ead24dd3..7e901eeb 100644
    "9c239cd8bbce4799": "Название аккаунта",
    "e15b371d6fbeeadd": "Показывается в списке провайдеров и выборе модели.",
    "47ccc853f0820a36": "например, Личный или Рабочий",
-@@ -8472,7 +8602,7 @@
+@@ -8472,7 +8606,7 @@
    "1b623443ebf74d30": "Провайдер",
    "bb51cc638d157ff8": "Codex CLI",
    "fc4d2ea1ab923309": ["Использует Codex CLI в ", ["environment"], " и выполненный в нём вход."],
@@ -5595,7 +5679,7 @@ index ead24dd3..7e901eeb 100644
    "8c82b755603a9f0b": "Как запускать Codex",
    "169e08ba80f5ac2b": "Этот сеанс может просматривать провайдеров, но не менять их настройки.",
    "20fb9b2fa519d081": "Уже добавлено",
-@@ -8556,7 +8686,8 @@
+@@ -8556,7 +8690,8 @@
    "ed11c79aa6b8865d": "Отображение усилия",
    "09e3374ce6e149d0": "Словом (по умолчанию)",
    "45b09710cf223ed7": "Скрывать на экране обнаруженные адреса электронной почты, IP-адреса и ключи API. Некоторые данные могут остаться видимыми. Отправляемый и копируемый текст не меняется.",
@@ -5605,7 +5689,7 @@ index ead24dd3..7e901eeb 100644
    "b39959839820cb3f": "Набирать формулы LaTeX, например $x^2$ или \\[x^2\\], в сообщениях и предпросмотре Markdown. В поле ввода исходник TeX остаётся редактируемым.",
    "fbf55f7b88a7ed01": "Сбросить отрисовку формул к значению по умолчанию",
    "a81738c75c1f0847": "Режим трансляции",
-@@ -8703,8 +8834,8 @@
+@@ -8703,8 +8838,8 @@
    "cd5e05a529847cb4": "Не удалось открыть системные настройки. Нажмите «Разрешить» ещё раз.",
    "47fc369e9a4a7dd4": "Полный доступ к диску",
    "a7d90441942c4c42": ["Прочитать cookie ", ["browser"], " для этого импорта."],
@@ -5616,7 +5700,7 @@ index ead24dd3..7e901eeb 100644
    "e4955b221bd7c8ed": "Достигнут лимит профилей. Выберите существующий профиль для импорта.",
    "85ad4f28189b521f": "Откуда",
    "d61bde17529b8cf1": "Куда",
-@@ -8736,8 +8867,8 @@
+@@ -8736,8 +8871,8 @@
    "d6d2c6d7f90346d7": ["Закройте ", { "i": 1, "v": "v" }, ", чтобы импортировать"],
    "9570ff190e6d1d9b": [{ "i": 1, "v": "v" }, " открыт, поэтому его cookie пока нельзя прочитать. Закройте его и продолжите."],
    "33e46d95a6e43975": "Я закрыл(а) его",
@@ -5627,7 +5711,7 @@ index ead24dd3..7e901eeb 100644
    "defcbc970d66a405": ["Импорт из ", { "i": 1, "v": "v" }],
    "11b0461e33ff1463": ["Выберите, какие cookie импортировать для ", { "i": 1, "v": "v" }, "."],
    "2860d54cde04d33f": "Импорт cookie",
-@@ -8762,7 +8893,7 @@
+@@ -8762,7 +8897,7 @@
    "23c1cb8450787fa4": "Подготовка изменений…",
    "e5303c69b96c06dc": "Проверить изменения",
    "c2ab637b0bf64772": "Подключение к рабочему столу…",
@@ -5636,7 +5720,7 @@ index ead24dd3..7e901eeb 100644
    "85474a0da7454f91": "Используйте файл настроек сочетаний вашего рабочего стола. Свой --config или NIRI_CONFIG может изменить его расположение.",
    "b62fb1454a000d47": "Используйте файл настроек сочетаний вашего рабочего стола. В Omarchy используйте свой файл привязок, а не стандартный.",
    "1fea9b88e86bfcea": ["Резервная копия: ", ["path"]],
-@@ -8772,16 +8903,16 @@
+@@ -8772,16 +8907,16 @@
    "256a718904049152": "Сочетание",
    "8e69f303e7e62311": "Нажмите сочетание клавиш. Esc — отмена.",
    "8ab8ef3dc5c9ccbe": "Будут сохранены только эти изменения. Мы сохраним резервную копию.",
@@ -5656,7 +5740,7 @@ index ead24dd3..7e901eeb 100644
    "4bf700ad94c0c486": "Я добавил(а) сочетание",
    "d3885b2c71c0cca4": "Сменить аккаунт ChatGPT",
    "74f2854431ae48ce": "Переподключить ChatGPT",
-@@ -8886,7 +9017,7 @@
+@@ -8886,7 +9021,7 @@
    "1f0e37c0f3c68f22": "Здесь хранится вход этого аккаунта. Всё остальное общее с папкой конфигурации.",
    "6e53bf4c35eb194f": ["Вход выполнен как ", { "t": "AccountEmail", "i": 1 }],
    "674b98c1dbc67ba1": ["Ранее вход был выполнен как ", { "t": "AccountEmail", "i": 1 }],
@@ -5665,7 +5749,7 @@ index ead24dd3..7e901eeb 100644
    "90f46dbf8782cfde": "Подключить",
    "90ad13e5c4703e22": "Используйте десктопный T3 для автоматического возврата",
    "2f056879bcdd3ef5": "Не получается войти?",
-@@ -9440,8 +9571,9 @@
+@@ -9440,8 +9575,9 @@
    "82af8a0e0d14fc69": "Свой URL поиска",
    "31d7676b713825e4": "Укажите %s на месте поискового запроса.",
    "a34a786b38317a5a": "Введите URL http или https, содержащий %s. До этого поиск идёт через DuckDuckGo.",
@@ -5677,7 +5761,7 @@ index ead24dd3..7e901eeb 100644
    "90aa1603550454ad": "Открывать пул-реквесты в T3 Code",
    "62017ef7b25bf4cd": "Настройки устройств сохранены не во всех окружениях",
    "1fa14cc049b3d8bc": ["Не удалось обновить ", ["environments"], "."],
-@@ -9621,7 +9753,7 @@
+@@ -9621,7 +9757,7 @@
    "86f7e91122095bfc": "Удалить",
    "89da12a8eaf7b246": ["Изменить условие when для ", ["command"]],
    "23cc5aaa9124554a": "Команда",
@@ -5686,7 +5770,7 @@ index ead24dd3..7e901eeb 100644
    "a0fc44bac27fef26": "Поиск",
    "81675c35f60dde97": "Сочетание клавиш для нового сочетания",
    "4db91e06263028d3": "Изменить условие when для нового сочетания клавиш",
-@@ -9637,7 +9769,7 @@
+@@ -9637,7 +9773,7 @@
    "7baeba88b961ec4c": "Настройка для всего окружения. Выберите «Все проекты», чтобы изменить её.",
    "ba861fd9cbf4595e": "Подключите окружение, чтобы менять сочетания клавиш.",
    "d2579ef5c9a5da83": "Это подключение может просматривать сочетания клавиш, но не менять их.",
@@ -5695,7 +5779,7 @@ index ead24dd3..7e901eeb 100644
    "be1f3ea0fa490562": "Если подходят оба условия, побеждает последнее подходящее сочетание.",
    "bc73d7a0c9ccc021": "Исправьте выражение выше, чтобы продолжить визуальное редактирование.",
    "7189314b73d9fe61": "Не назначено",
-@@ -9664,7 +9796,6 @@
+@@ -9664,7 +9800,6 @@
    "ce10c93218c1a0df": "Подкрашивает группу тредов и её треды цветом значка группы.",
    "76d55f86413808ad": "Фон цвета группы",
    "0fe6e693462795bc": "бета группа тредов оттенок цвет фон подсветка боковая панель tint colour background",
@@ -5703,7 +5787,7 @@ index ead24dd3..7e901eeb 100644
    "49bce89fbd863d75": "Продолжать работу в трее",
    "53d1365efb943e75": "Поделитесь тредом с гостем: он смотрит его в браузере в реальном времени и отправляет сообщения, которые вы одобряете. Войдите в T3 Connect, чтобы использовать гостевые ссылки.",
    "8d64869059ad6f90": "Гостевые ссылки",
-@@ -9763,25 +9894,25 @@
+@@ -9763,25 +9898,25 @@
    "0437f14dc850d81d": ["Приоритет нагрузки для ", ["environment"]],
    "a49a651079f9664d": "Новые треды в общих проектах запускаются на машине с наибольшим запасом CPU и памяти с учётом приоритета каждой машины.",
    "eee9cceb562f819c": "Не удалось изменить эту настройку.",
@@ -5735,7 +5819,7 @@ index ead24dd3..7e901eeb 100644
    "be21b2f58d2e4c60": "Имя заголовка",
    "1894118c5ac15892": "Имя переменной",
    "3bcdb4aa83c99ebf": "Значение",
-@@ -9789,7 +9920,7 @@
+@@ -9789,7 +9924,7 @@
    "9d81377ebcc1ad8c": ["Значение ", ["name"]],
    "305dbd9eab931373": "Удалить заголовок",
    "a8f1086a51ee475d": "Удалить переменную",
@@ -5744,7 +5828,7 @@ index ead24dd3..7e901eeb 100644
    "dc634d8a4725cea7": "URL",
    "6447d18e36447191": "Заголовки",
    "9cdd790f59a62a8e": "Переменные окружения",
-@@ -9799,8 +9930,8 @@
+@@ -9799,8 +9934,8 @@
    "8bc4b2121710b2ea": "Регистрация клиента",
    "5f35cdb6701a255d": "Автоматически",
    "503855211a14e0ae": "Вручную",
@@ -5755,7 +5839,7 @@ index ead24dd3..7e901eeb 100644
    "43c1f0f9ff920a00": "ID клиента",
    "c684ff9c409fc8c0": "Секрет клиента",
    "2645be659a9140fb": "Издатель, если это не сам сервер",
-@@ -9835,7 +9966,6 @@
+@@ -9835,7 +9970,6 @@
    "9c44d877725e13a7": "Подключайтесь к серверу с телефона или планшета.",
    "a70037f5ab490816": ["Ссылка на ", ["store"]],
    "cdcdc54a444a3636": "Отсканируйте камерой телефона.",
@@ -5763,7 +5847,7 @@ index ead24dd3..7e901eeb 100644
    "8f3543ce0f2efc8f": "Для уведомлений нужен поддерживаемый браузер с HTTPS или десктопное приложение. Режим «Только звук» по-прежнему доступен.",
    "ef17f1556922239b": "Уведомления недоступны в этом браузере. Режим «Только звук» по-прежнему доступен.",
    "9ee6f063bf6f5ed6": "Разрешите уведомления в настройках браузера или системы, затем снова выберите этот вариант. Режим «Только звук» по-прежнему доступен.",
-@@ -10134,7 +10264,7 @@
+@@ -10134,7 +10268,7 @@
    "8e728d2eab98cf3d": "Продолжить аутентификацию",
    "b21d1ed2a7aa12bc": "Изменить команду",
    "45f3da96abae2650": "Показывать в «Использовании»",
@@ -5772,7 +5856,7 @@ index ead24dd3..7e901eeb 100644
    "7a011c17a2c1423b": "Быстрый режим",
    "5d6fbee1bb17357c": "Без рассуждений",
    "e636ebfc847ff8c6": "Эта модель уже встроена.",
-@@ -10274,6 +10404,7 @@
+@@ -10274,6 +10408,7 @@
    "8c1ea46356f640a8": "Уменьшить интервал проверки провайдеров",
    "a36126c542953a4f": "Интервал проверки провайдеров в секундах",
    "0992fd545f355637": "Увеличить интервал проверки провайдеров",
@@ -5780,7 +5864,7 @@ index ead24dd3..7e901eeb 100644
    "676ecb4db84abd47": ["Используется CURSOR_API_KEY, заданный на ", ["environment"], "."],
    "229961ee1c32a532": "Ограниченные разрешения",
    "1a0c999db1e9896a": "Добавить провайдера",
-@@ -10287,7 +10418,7 @@
+@@ -10287,7 +10422,7 @@
    "fb86ececef091faa": ["Обновите это окружение, чтобы управлять ", ["name"], "."],
    "558f3f297f08986b": [["name"], ": установлено"],
    "0cfa6de6ef93102e": "Проверьте команду ниже.",
@@ -5789,7 +5873,7 @@ index ead24dd3..7e901eeb 100644
    "4737b0dad5c901c7": ["Проверка ", ["name"], "."],
    "2d2ebf90be26bf17": ["Запускает установщик ", ["vendor"], ", который также может изменить профиль оболочки."],
    "f069a45313594bae": ["Устанавливается на ", ["environment"], "."],
-@@ -10867,6 +10998,8 @@
+@@ -10867,6 +11002,8 @@
    "ca14743711c0ef6a": "Не удалось восстановить настройки темы",
    "6fe6f36c8f891637": "Дней бездействия до авторазбора",
    "6274c9c302ffafc6": "Боковая панель",
@@ -5798,7 +5882,7 @@ index ead24dd3..7e901eeb 100644
    "d3fcfd3978110b84": "Сбросить группировку проектов к значению по умолчанию",
    "dc07aa37cbf0c321": "Группировка проектов",
    "2d56fec612cd7754": "Сбросить порядок проектов к значению по умолчанию",
-@@ -10971,11 +11104,11 @@
+@@ -10971,11 +11108,11 @@
    "191fbce0f977ee6b": "Приложение",
    "479399190a553894": "Организация",
    "515276a96c03e6f4": ["Этим окружением управляет ", ["organization"], ". Некоторые настройки и функции подчиняются её политике."],
@@ -5812,7 +5896,7 @@ index ead24dd3..7e901eeb 100644
    "e39a57514be028e9": "Ревью",
    "7c0512387c3a42ea": "Стабильный",
    "3476687eaa175b32": "Nightly",
-@@ -11842,8 +11975,10 @@
+@@ -11842,8 +11979,10 @@
    "7f29049c25857579": ["Выполнен выход из ", ["server"]],
    "50c4ca8304c74866": ["Не удалось удалить ", ["server"]],
    "e63d54d19bfab6c5": [["server"], ": удалено"],
@@ -5823,7 +5907,7 @@ index ead24dd3..7e901eeb 100644
    "68175de4e6df4d1d": ["Удалить ", ["server"], "?"],
    "88159ef0732ea254": [["count", "plural", { "one": [["count"], " сервер MCP требует внимания"], "other": ["Серверы MCP, требующие внимания (", ["count"], ")"], "few": [["count"], " сервера MCP требуют внимания"], "many": [["count"], " серверов MCP требуют внимания"] }]],
    "7acaee18e3a7470e": ["Для ", ["provider"], " требуется вход"],
-@@ -11855,11 +11990,10 @@
+@@ -11855,11 +11994,10 @@
    "0e3fe0755dea4902": ["Требуется вход в ", ["environment"]],
    "54028c4f8c1efe1e": ["Требуется вход в ", ["count"], " окружениях"],
    "6da62d67c035a71b": ["Не удалось проверить: ", ["environments"]],
@@ -5837,7 +5921,7 @@ index ead24dd3..7e901eeb 100644
    "62f675cebd956a18": "Отключён",
    "e2ee6e4a9f2bcaaa": "Отключён в настройках. T3 Code по-прежнему хранит данные входа.",
    "0462bb0803bc46c8": "Локальный",
-@@ -11887,7 +12021,6 @@
+@@ -11887,7 +12025,6 @@
    "d2186474e9a34805": "Сервер",
    "e0f1789c4964d62c": "Адрес или команда",
    "ce3e67b64d87bb9c": "Выход…",
@@ -5845,7 +5929,7 @@ index ead24dd3..7e901eeb 100644
    "7d15dc75ec276b91": "Чтение конфигураций агентов…",
    "14f96c8b70800339": "Не удалось прочитать конфигурации агентов",
    "afa0931235ed3081": "MCP-серверы не найдены",
-@@ -12100,7 +12233,8 @@
+@@ -12100,7 +12237,8 @@
    "111dbc8f88feacff": "Нет подходящих языков.",
    "003aa9115365f752": "Сортировать по",
    "736406a96ddadcd8": "Только загруженные",
@@ -5855,7 +5939,7 @@ index ead24dd3..7e901eeb 100644
    "0b5ab0399461fdbd": "Использовать существующую",
    "790951b4fc82052f": "Проверить модель",
    "a3eda37e8d337ebb": "Скажите фразу. Очистка пропускается, поэтому вы увидите ровно то, что услышала модель.",
-@@ -12722,6 +12856,7 @@
+@@ -12722,6 +12860,7 @@
    "d1e37949be64f38d": "Закрыть",
    "38f796092bf8ccab": "Закрыть",
    "01b207e2441ffb52": "Показать боковую панель",
@@ -5864,7 +5948,7 @@ index ead24dd3..7e901eeb 100644
    "8f4c3f16439debac": "Показать или скрыть боковую панель",
    "5e7d5c2a89f66d14": "Перетащите, чтобы изменить размер боковой панели",
 diff --git a/apps/web/src/i18n/translations/sv.json b/apps/web/src/i18n/translations/sv.json
-index 567a6dec..c265c6ba 100644
+index 567a6dec..ef3b5a49 100644
 --- a/apps/web/src/i18n/translations/sv.json
 +++ b/apps/web/src/i18n/translations/sv.json
 @@ -4567,8 +4567,8 @@
@@ -5886,7 +5970,7 @@ index 567a6dec..c265c6ba 100644
    "f38cfff76578bff1": "Hitta mina projekt",
    "1c90379ba4454864": "Visa även min användningsstatistik från dessa agenter, vilket kan läsa deras inloggning för att kontrollera gränser",
    "2b05cda909713662": ["Letar efter projekt i din ", { "i": 1, "v": "v" }, "-historik…"],
-@@ -6832,6 +6832,136 @@
+@@ -6832,6 +6832,140 @@
    "02256f26e92f2669": "Certifikatets värdnamn matchar inte",
    "2e5bc6ed57b6d15a": "Certifikatet har gått ut eller är inte giltigt än",
    "b876ee71d05a685c": "För många omdirigeringar",
@@ -5971,11 +6055,14 @@ index 567a6dec..c265c6ba 100644
 +  "7e881813d241ece3": "Porcentaje de uso no disponible.",
 +  "7c182abc9c4b2a00": "Sin dato",
 +  "621f53f20eddee4a": "Uso",
++  "0209afb168dc36a8": ["Carpeta nueva · ", ["environment"]],
++  "2d4847d92ac7da21": "Carpeta nueva",
 +  "0bc88051de840cc4": "Archivados",
 +  "bba71efcdc294753": "Fijados",
 +  "e3c8adfb2397434f": "Recientes",
 +  "2297ba01e2853f68": "No se pudo guardar el proyecto. Revisa la conexión y los permisos.",
 +  "46425295124837fd": "Alta recibida. Espera a que se sincronice la lista.",
++  "62edc49caa6f4a10": "No se pudo crear la carpeta.",
 +  "6d96ebbd44041e20": "No se pudo actualizar el proyecto.",
 +  "77f068b2f5b7cea6": "Abrir carpeta",
 +  "6d282d5f09490483": "Buscar proyectos",
@@ -5990,14 +6077,15 @@ index 567a6dec..c265c6ba 100644
 +  "3f53208883aa2d7b": "Ver activos",
 +  "8086b5a9496f6d0e": "Abre una carpeta para usarla como espacio de trabajo.",
 +  "29e6cd6123853e1c": "Necesitas permisos de escritura para crear proyectos.",
++  "a58e81d945fddd6f": "Carpeta del proyecto",
 +  "7e9b7c077aa1601f": "Nombre del proyecto",
++  "e40c148f97445e15": "Modelo del arquitecto",
++  "2eed4634320b5cce": "Selecciona una carpeta disponible.",
 +  "e58a55f9b6a0e662": "Proyectos",
 +  "c03fb0f6950afc7c": "Nuevo proyecto",
 +  "333bff4541d93669": "Ajustes",
 +  "dd278673ed106eaf": "Abrir carpeta",
-+  "fdaa960c277c4fac": "Carpeta del proyecto",
 +  "f7d2e89e0dcedb8f": "Nombre",
-+  "ac95a5f062e3a872": "Modelo del arquitecto",
 +  "37bfa3b9c2a46663": "No hay modelos disponibles.",
 +  "da483d5837d16fb7": "Crear proyecto",
 +  "2da5006dd91f474e": "Prioridad",
@@ -6023,7 +6111,7 @@ index 567a6dec..c265c6ba 100644
    "38227f5b6b4c543f": "Öppna den här prompten",
    "167cf684e9d85641": "Den öppnas som ett utkast. Ingenting körs förrän du trycker på Skicka.",
    "7c0f0bd5e505a698": "Öppna den här tråden",
-@@ -7632,7 +7762,7 @@
+@@ -7632,7 +7766,7 @@
    "76122d21c4e854f8": "ID:t måste börja med en bokstav och får sedan bara innehålla bokstäver, siffror, '-' eller '_'.",
    "66832a3226e84f55": ["En annan leverantör använder redan ID:t ", ["id"], ". Välj ett annat."],
    "ec1861cb511607a6": "Lägg till ChatGPT-konto",
@@ -6032,7 +6120,7 @@ index 567a6dec..c265c6ba 100644
    "9c239cd8bbce4799": "Kontonamn",
    "e15b371d6fbeeadd": "Visas i leverantörslistan och modellväljaren.",
    "47ccc853f0820a36": "t.ex. Personligt eller Jobb",
-@@ -7668,7 +7798,7 @@
+@@ -7668,7 +7802,7 @@
    "1b623443ebf74d30": "Leverantör",
    "bb51cc638d157ff8": "Codex CLI",
    "fc4d2ea1ab923309": ["Använder Codex CLI på ", ["environment"], " och dess inloggning."],
@@ -6041,7 +6129,7 @@ index 567a6dec..c265c6ba 100644
    "8c82b755603a9f0b": "Så körs Codex",
    "169e08ba80f5ac2b": "Den här sessionen kan visa leverantörer men inte ändra deras inställningar.",
    "20fb9b2fa519d081": "Redan tillagd",
-@@ -7752,7 +7882,8 @@
+@@ -7752,7 +7886,8 @@
    "ed11c79aa6b8865d": "Visning av ansträngning",
    "09e3374ce6e149d0": "Ord (standard)",
    "45b09710cf223ed7": "Dölj identifierade e-postadresser, IP-adresser och API-nycklar på skärmen. Vissa uppgifter kan fortfarande synas. Text som skickas och kopieras förblir oförändrad.",
@@ -6051,7 +6139,7 @@ index 567a6dec..c265c6ba 100644
    "b39959839820cb3f": "Typsätt LaTeX-matematik, till exempel $x^2$ eller \\[x^2\\], i meddelanden och Markdown-förhandsvisningar. Inmatningsfältet behåller TeX-källan redigerbar.",
    "fbf55f7b88a7ed01": "Återställ matematikrendering till standard",
    "a81738c75c1f0847": "Sändningsläge",
-@@ -7899,8 +8030,8 @@
+@@ -7899,8 +8034,8 @@
    "cd5e05a529847cb4": "Kunde inte öppna Systeminställningar. Försök med Tillåt igen.",
    "47fc369e9a4a7dd4": "Full skivåtkomst",
    "a7d90441942c4c42": ["Läs cookies från ", ["browser"], " för den här importen."],
@@ -6062,7 +6150,7 @@ index 567a6dec..c265c6ba 100644
    "e4955b221bd7c8ed": "Du har nått gränsen för profiler. Välj en befintlig profil att importera till.",
    "85ad4f28189b521f": "Från",
    "d61bde17529b8cf1": "Till",
-@@ -7921,8 +8052,8 @@
+@@ -7921,8 +8056,8 @@
    "d6d2c6d7f90346d7": ["Avsluta ", { "i": 1, "v": "v" }, " för att importera"],
    "9570ff190e6d1d9b": [{ "i": 1, "v": "v" }, " är öppen, så dess cookies kan inte läsas än. Avsluta den och fortsätt sedan."],
    "33e46d95a6e43975": "Jag har avslutat den",
@@ -6073,7 +6161,7 @@ index 567a6dec..c265c6ba 100644
    "defcbc970d66a405": ["Importera från ", { "i": 1, "v": "v" }],
    "11b0461e33ff1463": ["Välj vilka cookies som ska importeras för ", { "i": 1, "v": "v" }, "."],
    "2860d54cde04d33f": "Importerar cookies",
-@@ -7947,7 +8078,7 @@
+@@ -7947,7 +8082,7 @@
    "23c1cb8450787fa4": "Förbereder ändringar…",
    "e5303c69b96c06dc": "Granska ändringar",
    "c2ab637b0bf64772": "Ansluter till ditt skrivbord…",
@@ -6082,7 +6170,7 @@ index 567a6dec..c265c6ba 100644
    "85474a0da7454f91": "Använd skrivbordsmiljöns inställningsfil för kortkommandon. En anpassad --config eller NIRI_CONFIG kan ändra dess plats.",
    "b62fb1454a000d47": "Använd skrivbordsmiljöns inställningsfil för kortkommandon. På Omarchy använder du din egen bindningsfil, inte dess standardfil.",
    "1fea9b88e86bfcea": ["Säkerhetskopia: ", ["path"]],
-@@ -7957,16 +8088,16 @@
+@@ -7957,16 +8092,16 @@
    "256a718904049152": "Kortkommando",
    "8e69f303e7e62311": "Tryck på ditt kortkommando. Esc avbryter.",
    "8ab8ef3dc5c9ccbe": "Bara de här ändringarna sparas. Vi behåller en säkerhetskopia.",
@@ -6102,7 +6190,7 @@ index 567a6dec..c265c6ba 100644
    "4bf700ad94c0c486": "Jag har lagt till kortkommandot",
    "d3885b2c71c0cca4": "Byt ChatGPT-konto",
    "74f2854431ae48ce": "Återanslut ChatGPT",
-@@ -8071,7 +8202,7 @@
+@@ -8071,7 +8206,7 @@
    "1f0e37c0f3c68f22": "Innehåller kontots inloggning. Allt annat delas med konfigurationsmappen.",
    "6e53bf4c35eb194f": ["Inloggad som ", { "t": "AccountEmail", "i": 1 }],
    "674b98c1dbc67ba1": ["Tidigare inloggad som ", { "t": "AccountEmail", "i": 1 }],
@@ -6111,7 +6199,7 @@ index 567a6dec..c265c6ba 100644
    "90f46dbf8782cfde": "Anslut",
    "90ad13e5c4703e22": "Använd T3-skrivbordsappen för automatisk återgång",
    "2f056879bcdd3ef5": "Problem med att logga in?",
-@@ -8603,8 +8734,9 @@
+@@ -8603,8 +8738,9 @@
    "82af8a0e0d14fc69": "Anpassad sök-URL",
    "31d7676b713825e4": "Använd %s där söktermerna ska stå.",
    "a34a786b38317a5a": "Ange en http- eller https-URL som innehåller %s. Sökningar använder DuckDuckGo tills dess.",
@@ -6123,7 +6211,7 @@ index 567a6dec..c265c6ba 100644
    "90aa1603550454ad": "Öppna pull requests i T3 Code",
    "62017ef7b25bf4cd": "Enhetsinställningarna sparades inte i alla miljöer",
    "1fa14cc049b3d8bc": ["Kunde inte uppdatera ", ["environments"], "."],
-@@ -8784,7 +8916,7 @@
+@@ -8784,7 +8920,7 @@
    "86f7e91122095bfc": "Ta bort",
    "89da12a8eaf7b246": ["Redigera när-villkor för ", ["command"]],
    "23cc5aaa9124554a": "Kommando",
@@ -6132,7 +6220,7 @@ index 567a6dec..c265c6ba 100644
    "a0fc44bac27fef26": "Sök",
    "81675c35f60dde97": "Tangentkombination för nytt kortkommando",
    "4db91e06263028d3": "Redigera when-villkor för nytt kortkommando",
-@@ -8800,7 +8932,7 @@
+@@ -8800,7 +8936,7 @@
    "7baeba88b961ec4c": "Inställning för hela miljön. Välj Alla projekt för att ändra den.",
    "ba861fd9cbf4595e": "Anslut en miljö för att ändra kortkommandon.",
    "d2579ef5c9a5da83": "Den här anslutningen kan visa kortkommandon men inte ändra dem.",
@@ -6141,7 +6229,7 @@ index 567a6dec..c265c6ba 100644
    "be1f3ea0fa490562": "Den senaste matchande bindningen vinner när båda villkoren kan gälla.",
    "bc73d7a0c9ccc021": "Rätta uttrycket ovan för att fortsätta redigera visuellt.",
    "7189314b73d9fe61": "Ej tilldelat",
-@@ -8827,7 +8959,6 @@
+@@ -8827,7 +8963,6 @@
    "ce10c93218c1a0df": "Tonar en trådgrupp och dess trådar med gruppikonens färg.",
    "76d55f86413808ad": "Gruppfärg som bakgrund",
    "0fe6e693462795bc": "beta trådgrupp ton färg bakgrund markering sidofält tint colour background",
@@ -6149,7 +6237,7 @@ index 567a6dec..c265c6ba 100644
    "49bce89fbd863d75": "Fortsätt köra i systemfältet",
    "53d1365efb943e75": "Dela en tråd med en gäst som följer den live i en webbläsare och skickar meddelanden som du godkänner. Logga in på T3 Connect för att använda gästlänkar.",
    "8d64869059ad6f90": "Gästlänkar",
-@@ -8914,25 +9045,25 @@
+@@ -8914,25 +9049,25 @@
    "0437f14dc850d81d": ["Belastningsinställning för ", ["environment"]],
    "a49a651079f9664d": "Nya trådar i delade projekt startar på den dator som har mest ledig CPU och minne, viktat efter varje dators inställning.",
    "eee9cceb562f819c": "Det gick inte att ändra inställningen.",
@@ -6181,7 +6269,7 @@ index 567a6dec..c265c6ba 100644
    "be21b2f58d2e4c60": "Headernamn",
    "1894118c5ac15892": "Variabelnamn",
    "3bcdb4aa83c99ebf": "Värde",
-@@ -8940,7 +9071,7 @@
+@@ -8940,7 +9075,7 @@
    "9d81377ebcc1ad8c": ["Värde för ", ["name"]],
    "305dbd9eab931373": "Ta bort header",
    "a8f1086a51ee475d": "Ta bort variabel",
@@ -6190,7 +6278,7 @@ index 567a6dec..c265c6ba 100644
    "dc634d8a4725cea7": "URL",
    "6447d18e36447191": "HTTP-headers",
    "9cdd790f59a62a8e": "Miljövariabler",
-@@ -8950,8 +9081,8 @@
+@@ -8950,8 +9085,8 @@
    "8bc4b2121710b2ea": "Klientregistrering",
    "5f35cdb6701a255d": "Automatisk",
    "503855211a14e0ae": "Manuell",
@@ -6201,7 +6289,7 @@ index 567a6dec..c265c6ba 100644
    "43c1f0f9ff920a00": "Klient-ID",
    "c684ff9c409fc8c0": "Klienthemlighet",
    "2645be659a9140fb": "Utfärdare, om det inte är serverns egen",
-@@ -8986,7 +9117,6 @@
+@@ -8986,7 +9121,6 @@
    "9c44d877725e13a7": "Anslut till din server från din telefon eller surfplatta.",
    "a70037f5ab490816": ["Länk till ", ["store"]],
    "cdcdc54a444a3636": "Skanna med telefonens kamera.",
@@ -6209,7 +6297,7 @@ index 567a6dec..c265c6ba 100644
    "8f3543ce0f2efc8f": "Aviseringar kräver en webbläsare som stöds via HTTPS, eller skrivbordsappen. Endast ljud är fortfarande tillgängligt.",
    "ef17f1556922239b": "Aviseringar är inte tillgängliga i den här webbläsaren. Endast ljud är fortfarande tillgängligt.",
    "9ee6f063bf6f5ed6": "Tillåt aviseringar i webbläsarens eller systemets inställningar och välj sedan det här alternativet igen. Endast ljud är fortfarande tillgängligt.",
-@@ -9274,7 +9404,7 @@
+@@ -9274,7 +9408,7 @@
    "8e728d2eab98cf3d": "Fortsätt autentiseringen",
    "b21d1ed2a7aa12bc": "Redigera kommando",
    "45f3da96abae2650": "Visa i Användning",
@@ -6218,7 +6306,7 @@ index 567a6dec..c265c6ba 100644
    "7a011c17a2c1423b": "Snabbläge",
    "5d6fbee1bb17357c": "Inget resonerande",
    "e636ebfc847ff8c6": "Den modellen är redan inbyggd.",
-@@ -9414,6 +9544,7 @@
+@@ -9414,6 +9548,7 @@
    "8c1ea46356f640a8": "Minska intervall för leverantörens hälsokontroll",
    "a36126c542953a4f": "Intervall för leverantörens hälsokontroll i sekunder",
    "0992fd545f355637": "Öka intervall för leverantörens hälsokontroll",
@@ -6226,7 +6314,7 @@ index 567a6dec..c265c6ba 100644
    "676ecb4db84abd47": ["Använder CURSOR_API_KEY som är satt på ", ["environment"], "."],
    "229961ee1c32a532": "Begränsade behörigheter",
    "1a0c999db1e9896a": "Lägg till leverantör",
-@@ -9427,7 +9558,7 @@
+@@ -9427,7 +9562,7 @@
    "fb86ececef091faa": ["Uppdatera den här miljön för att hantera ", ["name"], "."],
    "558f3f297f08986b": ["Installerade ", ["name"]],
    "0cfa6de6ef93102e": "Kontrollera kommandot nedan.",
@@ -6235,7 +6323,7 @@ index 567a6dec..c265c6ba 100644
    "4737b0dad5c901c7": ["Kontrollerar ", ["name"], "."],
    "2d2ebf90be26bf17": ["Kör installationsprogrammet från ", ["vendor"], ", som även kan ändra din skalprofil."],
    "f069a45313594bae": ["Installeras på ", ["environment"], "."],
-@@ -10001,6 +10132,8 @@
+@@ -10001,6 +10136,8 @@
    "ca14743711c0ef6a": "Kunde inte återställa temainställningarna",
    "6fe6f36c8f891637": "Dagar av inaktivitet innan automatisk markering som klar",
    "6274c9c302ffafc6": "Sidofält",
@@ -6244,7 +6332,7 @@ index 567a6dec..c265c6ba 100644
    "d3fcfd3978110b84": "Återställ projektgruppering till standard",
    "dc07aa37cbf0c321": "Projektgruppering",
    "2d56fec612cd7754": "Återställ projektordning till standard",
-@@ -10105,11 +10238,11 @@
+@@ -10105,11 +10242,11 @@
    "191fbce0f977ee6b": "App",
    "479399190a553894": "Organisation",
    "515276a96c03e6f4": ["Miljön hanteras av ", ["organization"], ". Vissa inställningar och funktioner följer dess policy."],
@@ -6258,7 +6346,7 @@ index 567a6dec..c265c6ba 100644
    "e39a57514be028e9": "Granska",
    "7c0512387c3a42ea": "Stable",
    "3476687eaa175b32": "Nightly",
-@@ -10945,8 +11078,10 @@
+@@ -10945,8 +11082,10 @@
    "7f29049c25857579": ["Utloggad från ", ["server"]],
    "50c4ca8304c74866": ["Det gick inte att ta bort ", ["server"]],
    "e63d54d19bfab6c5": [["server"], " togs bort"],
@@ -6269,7 +6357,7 @@ index 567a6dec..c265c6ba 100644
    "68175de4e6df4d1d": ["Ta bort ", ["server"], "?"],
    "88159ef0732ea254": [["count", "plural", { "one": [["count"], " MCP-server kräver åtgärd"], "other": [["count"], " MCP-servrar kräver åtgärd"] }]],
    "7acaee18e3a7470e": ["Inloggning krävs för ", ["provider"]],
-@@ -10958,11 +11093,10 @@
+@@ -10958,11 +11097,10 @@
    "0e3fe0755dea4902": ["Kräver inloggning på ", ["environment"]],
    "54028c4f8c1efe1e": ["Kräver inloggning på ", ["count"], " miljöer"],
    "6da62d67c035a71b": ["Kunde inte kontrollera ", ["environments"]],
@@ -6283,7 +6371,7 @@ index 567a6dec..c265c6ba 100644
    "62f675cebd956a18": "Avstängd",
    "e2ee6e4a9f2bcaaa": "Avstängd i inställningarna. T3 Code har kvar inloggningen.",
    "0462bb0803bc46c8": "Lokal",
-@@ -10990,7 +11124,6 @@
+@@ -10990,7 +11128,6 @@
    "d2186474e9a34805": "Server",
    "e0f1789c4964d62c": "Adress eller kommando",
    "ce3e67b64d87bb9c": "Loggar ut …",
@@ -6291,7 +6379,7 @@ index 567a6dec..c265c6ba 100644
    "7d15dc75ec276b91": "Läser dina agenters konfigurationer …",
    "14f96c8b70800339": "Det gick inte att läsa dina agenters konfigurationer",
    "afa0931235ed3081": "Inga MCP-servrar hittades",
-@@ -11203,7 +11336,8 @@
+@@ -11203,7 +11340,8 @@
    "111dbc8f88feacff": "Inga språk matchar.",
    "003aa9115365f752": "Sortera efter",
    "736406a96ddadcd8": "Endast nedladdade",
@@ -6301,7 +6389,7 @@ index 567a6dec..c265c6ba 100644
    "0b5ab0399461fdbd": "Använd befintlig",
    "790951b4fc82052f": "Testa modell",
    "a3eda37e8d337ebb": "Säg en mening. Rensningen hoppas över, så du ser exakt vad modellen hörde.",
-@@ -11778,6 +11912,7 @@
+@@ -11778,6 +11916,7 @@
    "d1e37949be64f38d": "Stäng",
    "38f796092bf8ccab": "Stäng",
    "01b207e2441ffb52": "Visa sidofältet",
@@ -6310,7 +6398,7 @@ index 567a6dec..c265c6ba 100644
    "8f4c3f16439debac": "Växla sidofält",
    "5e7d5c2a89f66d14": "Dra för att ändra storlek på sidofältet",
 diff --git a/apps/web/src/i18n/translations/zh.json b/apps/web/src/i18n/translations/zh.json
-index 49e2ffd2..966bcd62 100644
+index 49e2ffd2..ca0c460e 100644
 --- a/apps/web/src/i18n/translations/zh.json
 +++ b/apps/web/src/i18n/translations/zh.json
 @@ -3918,8 +3918,8 @@
@@ -6332,7 +6420,7 @@ index 49e2ffd2..966bcd62 100644
    "f38cfff76578bff1": "查找我的项目",
    "1c90379ba4454864": "同时显示这些智能体的用量统计（可能会读取其登录信息以查询限额）",
    "2b05cda909713662": ["正在从你的 ", { "i": 1, "v": "v" }, " 历史记录中查找项目…"],
-@@ -6161,6 +6161,136 @@
+@@ -6161,6 +6161,140 @@
    "02256f26e92f2669": "证书主机名不匹配",
    "2e5bc6ed57b6d15a": "证书已过期或尚未生效",
    "b876ee71d05a685c": "重定向次数过多",
@@ -6417,11 +6505,14 @@ index 49e2ffd2..966bcd62 100644
 +  "7e881813d241ece3": "Porcentaje de uso no disponible.",
 +  "7c182abc9c4b2a00": "Sin dato",
 +  "621f53f20eddee4a": "Uso",
++  "0209afb168dc36a8": ["Carpeta nueva · ", ["environment"]],
++  "2d4847d92ac7da21": "Carpeta nueva",
 +  "0bc88051de840cc4": "Archivados",
 +  "bba71efcdc294753": "Fijados",
 +  "e3c8adfb2397434f": "Recientes",
 +  "2297ba01e2853f68": "No se pudo guardar el proyecto. Revisa la conexión y los permisos.",
 +  "46425295124837fd": "Alta recibida. Espera a que se sincronice la lista.",
++  "62edc49caa6f4a10": "No se pudo crear la carpeta.",
 +  "6d96ebbd44041e20": "No se pudo actualizar el proyecto.",
 +  "77f068b2f5b7cea6": "Abrir carpeta",
 +  "6d282d5f09490483": "Buscar proyectos",
@@ -6436,14 +6527,15 @@ index 49e2ffd2..966bcd62 100644
 +  "3f53208883aa2d7b": "Ver activos",
 +  "8086b5a9496f6d0e": "Abre una carpeta para usarla como espacio de trabajo.",
 +  "29e6cd6123853e1c": "Necesitas permisos de escritura para crear proyectos.",
++  "a58e81d945fddd6f": "Carpeta del proyecto",
 +  "7e9b7c077aa1601f": "Nombre del proyecto",
++  "e40c148f97445e15": "Modelo del arquitecto",
++  "2eed4634320b5cce": "Selecciona una carpeta disponible.",
 +  "e58a55f9b6a0e662": "Proyectos",
 +  "c03fb0f6950afc7c": "Nuevo proyecto",
 +  "333bff4541d93669": "Ajustes",
 +  "dd278673ed106eaf": "Abrir carpeta",
-+  "fdaa960c277c4fac": "Carpeta del proyecto",
 +  "f7d2e89e0dcedb8f": "Nombre",
-+  "ac95a5f062e3a872": "Modelo del arquitecto",
 +  "37bfa3b9c2a46663": "No hay modelos disponibles.",
 +  "da483d5837d16fb7": "Crear proyecto",
 +  "2da5006dd91f474e": "Prioridad",
@@ -6469,7 +6561,7 @@ index 49e2ffd2..966bcd62 100644
    "38227f5b6b4c543f": "打开此提示词",
    "167cf684e9d85641": "它会以草稿形式打开。在你点击“发送”之前不会运行任何内容。",
    "7c0f0bd5e505a698": "打开此会话",
-@@ -6931,7 +7061,7 @@
+@@ -6931,7 +7065,7 @@
    "76122d21c4e854f8": "ID 必须以字母开头，只能包含字母、数字、“-”或“_”。",
    "66832a3226e84f55": ["另一个提供方已在使用 ID ", ["id"], "。请换一个。"],
    "ec1861cb511607a6": "添加 ChatGPT 账户",
@@ -6478,7 +6570,7 @@ index 49e2ffd2..966bcd62 100644
    "9c239cd8bbce4799": "账户名称",
    "e15b371d6fbeeadd": "显示在提供方列表和模型选择器中。",
    "47ccc853f0820a36": "例如：个人或工作",
-@@ -6967,7 +7097,7 @@
+@@ -6967,7 +7101,7 @@
    "1b623443ebf74d30": "提供方",
    "bb51cc638d157ff8": "Codex CLI",
    "fc4d2ea1ab923309": ["使用 ", ["environment"], " 上的 Codex CLI 及其登录信息。"],
@@ -6487,7 +6579,7 @@ index 49e2ffd2..966bcd62 100644
    "8c82b755603a9f0b": "Codex 的运行方式",
    "169e08ba80f5ac2b": "此连接可以查看提供方，但无法更改其设置。",
    "20fb9b2fa519d081": "已添加",
-@@ -7051,7 +7181,8 @@
+@@ -7051,7 +7185,8 @@
    "ed11c79aa6b8865d": "推理强度显示",
    "09e3374ce6e149d0": "文字（默认）",
    "45b09710cf223ed7": "在屏幕上隐藏检测到的电子邮箱、IP 地址和 API 密钥。部分信息可能仍然可见。发送和复制的文本保持不变。",
@@ -6497,7 +6589,7 @@ index 49e2ffd2..966bcd62 100644
    "b39959839820cb3f": "在消息和 Markdown 预览中排版 LaTeX 公式，如 $x^2$ 或 \\[x^2\\]。输入框中仍可编辑 TeX 源码。",
    "fbf55f7b88a7ed01": "重置数学公式渲染为默认值",
    "a81738c75c1f0847": "直播模式",
-@@ -7198,8 +7329,8 @@
+@@ -7198,8 +7333,8 @@
    "cd5e05a529847cb4": "无法打开系统设置，请再次点击“允许”。",
    "47fc369e9a4a7dd4": "完全磁盘访问权限",
    "a7d90441942c4c42": ["读取 ", ["browser"], " 的 Cookie 以进行此次导入。"],
@@ -6508,7 +6600,7 @@ index 49e2ffd2..966bcd62 100644
    "e4955b221bd7c8ed": "浏览器配置数量已达上限，请选择已有配置作为导入目标。",
    "85ad4f28189b521f": "来源",
    "d61bde17529b8cf1": "目标",
-@@ -7220,8 +7351,8 @@
+@@ -7220,8 +7355,8 @@
    "d6d2c6d7f90346d7": ["退出 ", { "i": 1, "v": "v" }, " 以导入"],
    "9570ff190e6d1d9b": [{ "i": 1, "v": "v" }, " 正在运行，因此暂时无法读取其 Cookie。请退出后继续。"],
    "33e46d95a6e43975": "我已退出",
@@ -6519,7 +6611,7 @@ index 49e2ffd2..966bcd62 100644
    "defcbc970d66a405": ["从 ", { "i": 1, "v": "v" }, " 导入"],
    "11b0461e33ff1463": ["选择要为 ", { "i": 1, "v": "v" }, " 导入的 Cookie。"],
    "2860d54cde04d33f": "正在导入 Cookie",
-@@ -7246,7 +7377,7 @@
+@@ -7246,7 +7381,7 @@
    "23c1cb8450787fa4": "正在准备更改…",
    "e5303c69b96c06dc": "查看更改",
    "c2ab637b0bf64772": "正在连接桌面…",
@@ -6528,7 +6620,7 @@ index 49e2ffd2..966bcd62 100644
    "85474a0da7454f91": "使用桌面的快捷键设置文件。自定义 --config 或 NIRI_CONFIG 可以更改其位置。",
    "b62fb1454a000d47": "使用桌面的快捷键设置文件。在 Omarchy 上，请使用自己的快捷键配置文件，不要使用默认配置。",
    "1fea9b88e86bfcea": ["备份：", ["path"]],
-@@ -7256,16 +7387,16 @@
+@@ -7256,16 +7391,16 @@
    "256a718904049152": "快捷键",
    "8e69f303e7e62311": "请按下快捷键，按 Esc 取消。",
    "8ab8ef3dc5c9ccbe": "只会保存这些更改，并保留备份。",
@@ -6548,7 +6640,7 @@ index 49e2ffd2..966bcd62 100644
    "4bf700ad94c0c486": "我已添加快捷键",
    "d3885b2c71c0cca4": "切换 ChatGPT 账户",
    "74f2854431ae48ce": "重新连接 ChatGPT",
-@@ -7370,7 +7501,7 @@
+@@ -7370,7 +7505,7 @@
    "1f0e37c0f3c68f22": "保存此账户的登录信息。其他内容均与配置文件夹共享。",
    "6e53bf4c35eb194f": ["已登录为 ", { "t": "AccountEmail", "i": 1 }],
    "674b98c1dbc67ba1": ["此前登录为 ", { "t": "AccountEmail", "i": 1 }],
@@ -6557,7 +6649,7 @@ index 49e2ffd2..966bcd62 100644
    "90f46dbf8782cfde": "连接",
    "90ad13e5c4703e22": "使用 T3 桌面版自动返回",
    "2f056879bcdd3ef5": "登录遇到问题？",
-@@ -7902,8 +8033,9 @@
+@@ -7902,8 +8037,9 @@
    "82af8a0e0d14fc69": "自定义搜索 URL",
    "31d7676b713825e4": "用 %s 代表搜索词。",
    "a34a786b38317a5a": "请输入包含 %s 的 http 或 https URL。在此之前，搜索将使用 DuckDuckGo。",
@@ -6569,7 +6661,7 @@ index 49e2ffd2..966bcd62 100644
    "90aa1603550454ad": "在 T3 Code 中打开 PR",
    "62017ef7b25bf4cd": "部分环境未保存设备设置",
    "1fa14cc049b3d8bc": ["无法更新 ", ["environments"], "。"],
-@@ -8083,7 +8215,7 @@
+@@ -8083,7 +8219,7 @@
    "86f7e91122095bfc": "移除",
    "89da12a8eaf7b246": ["编辑 ", ["command"], " 的生效条件"],
    "23cc5aaa9124554a": "命令",
@@ -6578,7 +6670,7 @@ index 49e2ffd2..966bcd62 100644
    "a0fc44bac27fef26": "搜索",
    "81675c35f60dde97": "新快捷键的按键",
    "4db91e06263028d3": "编辑新快捷键的 when 子句",
-@@ -8099,7 +8231,7 @@
+@@ -8099,7 +8235,7 @@
    "7baeba88b961ec4c": "这是环境级设置，请选择“所有项目”后修改。",
    "ba861fd9cbf4595e": "请连接一个环境以修改快捷键。",
    "d2579ef5c9a5da83": "此连接可查看快捷键，但无权修改。",
@@ -6587,7 +6679,7 @@ index 49e2ffd2..966bcd62 100644
    "be1f3ea0fa490562": "当两个条件都适用时，最近添加的匹配绑定优先。",
    "bc73d7a0c9ccc021": "请先修正上方表达式，再继续可视化编辑。",
    "7189314b73d9fe61": "未分配",
-@@ -8126,7 +8258,6 @@
+@@ -8126,7 +8262,6 @@
    "ce10c93218c1a0df": "用分组图标的颜色为线程分组及其线程着色。",
    "76d55f86413808ad": "分组颜色背景",
    "0fe6e693462795bc": "测试版 线程 分组 着色 颜色 背景 高亮 侧边栏 tint colour background",
@@ -6595,7 +6687,7 @@ index 49e2ffd2..966bcd62 100644
    "49bce89fbd863d75": "在托盘中继续运行",
    "53d1365efb943e75": "与访客共享会话，访客可在浏览器中实时查看，并发送需要你批准的消息。登录 T3 Connect 后即可使用访客链接。",
    "8d64869059ad6f90": "访客链接",
-@@ -8213,25 +8344,25 @@
+@@ -8213,25 +8348,25 @@
    "0437f14dc850d81d": [["environment"], " 的负载偏好"],
    "a49a651079f9664d": "共享项目的新会话会根据各机器的偏好权重，在空闲 CPU 和内存最多的机器上启动。",
    "eee9cceb562f819c": "无法更改此设置。",
@@ -6627,7 +6719,7 @@ index 49e2ffd2..966bcd62 100644
    "be21b2f58d2e4c60": "标头名称",
    "1894118c5ac15892": "变量名称",
    "3bcdb4aa83c99ebf": "值",
-@@ -8239,7 +8370,7 @@
+@@ -8239,7 +8374,7 @@
    "9d81377ebcc1ad8c": [["name"], " 的值"],
    "305dbd9eab931373": "移除标头",
    "a8f1086a51ee475d": "移除变量",
@@ -6636,7 +6728,7 @@ index 49e2ffd2..966bcd62 100644
    "dc634d8a4725cea7": "URL",
    "6447d18e36447191": "标头",
    "9cdd790f59a62a8e": "环境变量",
-@@ -8249,8 +8380,8 @@
+@@ -8249,8 +8384,8 @@
    "8bc4b2121710b2ea": "客户端注册",
    "5f35cdb6701a255d": "自动",
    "503855211a14e0ae": "手动",
@@ -6647,7 +6739,7 @@ index 49e2ffd2..966bcd62 100644
    "43c1f0f9ff920a00": "客户端 ID",
    "c684ff9c409fc8c0": "客户端密钥",
    "2645be659a9140fb": "签发方（如非服务器本身）",
-@@ -8285,7 +8416,6 @@
+@@ -8285,7 +8420,6 @@
    "9c44d877725e13a7": "从手机或平板电脑连接你的服务器。",
    "a70037f5ab490816": [["store"], " 链接"],
    "cdcdc54a444a3636": "用手机相机扫描。",
@@ -6655,7 +6747,7 @@ index 49e2ffd2..966bcd62 100644
    "8f3543ce0f2efc8f": "通知功能需要通过 HTTPS 访问的受支持浏览器，或使用桌面应用。仍可选择“仅声音”。",
    "ef17f1556922239b": "此浏览器不支持通知。仍可选择“仅声音”。",
    "9ee6f063bf6f5ed6": "请在浏览器或系统设置中允许通知，然后重新选择此选项。仍可选择“仅声音”。",
-@@ -8573,7 +8703,7 @@
+@@ -8573,7 +8707,7 @@
    "8e728d2eab98cf3d": "继续认证",
    "b21d1ed2a7aa12bc": "编辑命令",
    "45f3da96abae2650": "在“用量”中显示",
@@ -6664,7 +6756,7 @@ index 49e2ffd2..966bcd62 100644
    "7a011c17a2c1423b": "快速模式",
    "5d6fbee1bb17357c": "无推理",
    "e636ebfc847ff8c6": "该模型已内置。",
-@@ -8713,6 +8843,7 @@
+@@ -8713,6 +8847,7 @@
    "8c1ea46356f640a8": "减小提供方健康检查间隔",
    "a36126c542953a4f": "提供方健康检查间隔（秒）",
    "0992fd545f355637": "增大提供方健康检查间隔",
@@ -6672,7 +6764,7 @@ index 49e2ffd2..966bcd62 100644
    "676ecb4db84abd47": ["使用 ", ["environment"], " 上设置的 CURSOR_API_KEY。"],
    "229961ee1c32a532": "权限受限",
    "1a0c999db1e9896a": "添加提供方",
-@@ -8726,7 +8857,7 @@
+@@ -8726,7 +8861,7 @@
    "fb86ececef091faa": ["请更新此环境以管理 ", ["name"], "。"],
    "558f3f297f08986b": ["已安装 ", ["name"]],
    "0cfa6de6ef93102e": "请检查下方的命令。",
@@ -6681,7 +6773,7 @@ index 49e2ffd2..966bcd62 100644
    "4737b0dad5c901c7": ["正在检查 ", ["name"], "。"],
    "2d2ebf90be26bf17": ["将运行 ", ["vendor"], " 的安装程序，它也可能更改你的 shell 配置文件。"],
    "f069a45313594bae": ["将安装到 ", ["environment"], "。"],
-@@ -9300,6 +9431,8 @@
+@@ -9300,6 +9435,8 @@
    "ca14743711c0ef6a": "无法恢复主题设置",
    "6fe6f36c8f891637": "标为已搞定前的闲置天数",
    "6274c9c302ffafc6": "侧边栏",
@@ -6690,7 +6782,7 @@ index 49e2ffd2..966bcd62 100644
    "d3fcfd3978110b84": "重置跨环境仓库分组为默认值",
    "dc07aa37cbf0c321": "跨环境仓库分组",
    "2d56fec612cd7754": "重置项目排序为默认值",
-@@ -9404,11 +9537,11 @@
+@@ -9404,11 +9541,11 @@
    "191fbce0f977ee6b": "应用",
    "479399190a553894": "组织",
    "515276a96c03e6f4": ["此环境由 ", ["organization"], " 管理，部分设置和功能遵循其策略。"],
@@ -6704,7 +6796,7 @@ index 49e2ffd2..966bcd62 100644
    "e39a57514be028e9": "查看",
    "7c0512387c3a42ea": "稳定版",
    "3476687eaa175b32": "Nightly 版",
-@@ -10229,8 +10362,10 @@
+@@ -10229,8 +10366,10 @@
    "7f29049c25857579": ["已退出登录：", ["server"]],
    "50c4ca8304c74866": ["无法移除 ", ["server"]],
    "e63d54d19bfab6c5": ["已移除 ", ["server"]],
@@ -6715,7 +6807,7 @@ index 49e2ffd2..966bcd62 100644
    "68175de4e6df4d1d": ["移除 ", ["server"], "？"],
    "88159ef0732ea254": [["count", "plural", { "one": [["count"], " 个 MCP 服务器需要处理"], "other": [["count"], " 个 MCP 服务器需要处理"] }]],
    "7acaee18e3a7470e": ["需要在 ", ["provider"], " 中登录"],
-@@ -10242,11 +10377,10 @@
+@@ -10242,11 +10381,10 @@
    "0e3fe0755dea4902": ["需要在 ", ["environment"], " 上登录"],
    "54028c4f8c1efe1e": ["需要在 ", ["count"], " 个环境上登录"],
    "6da62d67c035a71b": ["无法检查 ", ["environments"]],
@@ -6729,7 +6821,7 @@ index 49e2ffd2..966bcd62 100644
    "62f675cebd956a18": "已关闭",
    "e2ee6e4a9f2bcaaa": "已在设置中关闭。T3 Code 仍保留其登录信息。",
    "0462bb0803bc46c8": "本地",
-@@ -10274,7 +10408,6 @@
+@@ -10274,7 +10412,6 @@
    "d2186474e9a34805": "服务器",
    "e0f1789c4964d62c": "地址或命令",
    "ce3e67b64d87bb9c": "正在退出登录…",
@@ -6737,7 +6829,7 @@ index 49e2ffd2..966bcd62 100644
    "7d15dc75ec276b91": "正在读取智能体的配置…",
    "14f96c8b70800339": "无法读取智能体的配置",
    "afa0931235ed3081": "未找到 MCP 服务器",
-@@ -10487,7 +10620,8 @@
+@@ -10487,7 +10624,8 @@
    "111dbc8f88feacff": "没有匹配的语言。",
    "003aa9115365f752": "排序方式",
    "736406a96ddadcd8": "仅已下载",
@@ -6747,7 +6839,7 @@ index 49e2ffd2..966bcd62 100644
    "0b5ab0399461fdbd": "使用已有",
    "790951b4fc82052f": "测试模型",
    "a3eda37e8d337ebb": "说一句话。测试会跳过整理步骤，直接显示模型听到的内容。",
-@@ -11062,6 +11196,7 @@
+@@ -11062,6 +11200,7 @@
    "d1e37949be64f38d": "关闭",
    "38f796092bf8ccab": "关闭",
    "01b207e2441ffb52": "显示侧边栏",

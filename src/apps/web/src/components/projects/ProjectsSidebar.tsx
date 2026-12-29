@@ -6,7 +6,7 @@ import {
 } from "@t3tools/client-runtime/state/shell";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
-import { CommandId } from "@t3tools/contracts/baseSchemas";
+import { CommandId, type ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { DEFAULT_PROVIDER_INTERACTION_MODE } from "@t3tools/contracts/providerPolicy";
 import {
@@ -18,7 +18,7 @@ import {
   TargetIcon,
   Undo2Icon,
 } from "lucide-react";
-import { useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { openCommandPalette } from "~/commandPaletteBus";
 import { resolveProviderInstanceDisplayName } from "@t3tools/client-runtime/state/provider-instance-display";
@@ -29,6 +29,9 @@ import { useProjects, useQuietThreadShells, waitForThreadShell } from "~/state/e
 import { orchestrationEnvironment } from "~/state/orchestration";
 import { useEnvironmentsWithScope } from "~/state/session";
 import { useOrchestrationCommand } from "~/state/use-orchestration-command";
+import { getNewProjectPathPreview } from "@t3tools/client-runtime/operations/projects";
+import { useNewProject } from "~/hooks/useNewProject";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Dialog, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "../ui/dialog";
@@ -48,7 +51,53 @@ const tag = "gcode:architect";
 const refOf = (thread: EnvironmentThreadShell) => scopeThreadRef(thread.environmentId, thread.id);
 const keyOf = (thread: EnvironmentThreadShell) => scopedThreadKey(refOf(thread));
 const marked = (thread: EnvironmentThreadShell) => thread.source.tags?.includes(tag);
-const selectClass = "w-full truncate rounded-md border bg-background p-2 text-sm";
+
+function ProjectSelect({
+  label,
+  options,
+  value,
+  disabled,
+  onChange,
+}: {
+  label: string;
+  options: ReadonlyArray<{ value: string; label: string; isNew?: boolean }>;
+  value: string | null;
+  disabled: boolean;
+  onChange: (value: string) => void;
+}) {
+  const labelId = useId();
+  return (
+    <div className="grid min-w-0 gap-1">
+      <span id={labelId}>{label}</span>
+      <Select
+        items={options}
+        value={value}
+        disabled={disabled || !options.length}
+        onValueChange={(next) => {
+          if (next !== null) onChange(next);
+        }}
+      >
+        <SelectTrigger aria-labelledby={labelId} className="min-w-0">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectPopup
+          alignItemWithTrigger={false}
+          collisionAvoidance={{ side: "none", align: "shift" }}
+          className="w-(--anchor-width) max-h-[min(10rem,var(--available-height))]"
+        >
+          {options.map((item) => (
+            <SelectItem key={item.value} value={item.value} label={item.label}>
+              <span className="flex items-center gap-2">
+                {item.isNew && <FolderPlusIcon aria-hidden className="shrink-0" />}
+                <span className="truncate">{item.label}</span>
+              </span>
+            </SelectItem>
+          ))}
+        </SelectPopup>
+      </Select>
+    </div>
+  );
+}
 
 export function ProjectsSidebar({
   active,
@@ -92,10 +141,40 @@ export function ProjectsSidebar({
   const [error, setError] = useState("");
   const [newId, setNewId] = useState(newThreadId);
   const dispatch = useOrchestrationCommand(orchestrationEnvironment.v2.dispatchCommand);
-  const space =
-    spaces.find((p) => JSON.stringify([p.environmentId, p.id]) === spaceKey) ?? spaces[0];
-  const models = space
-    ? (providers.get(space.environmentId) ?? [])
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const createFolder = useNewProject();
+  const destinations = enabled.filter(
+    (env) =>
+      writable.has(env.environmentId) &&
+      env.connection.phase === "connected" &&
+      env.serverConfig?.newProjectsRoot,
+  );
+  const newFolders = destinations.map((env) => ({
+    value: JSON.stringify([env.environmentId, null]),
+    label:
+      destinations.length > 1
+        ? gt`Carpeta nueva · ${{ environment: env.label }}`
+        : gt`Carpeta nueva`,
+    environmentId: env.environmentId,
+    root: env.serverConfig?.newProjectsRoot,
+    isNew: true,
+    project: null,
+  }));
+  const folders = spaces.map((project) => ({
+    value: JSON.stringify([project.environmentId, project.id]),
+    label: project.title,
+    environmentId: project.environmentId,
+    project,
+    root: null,
+    isNew: false,
+  }));
+  const options = [...newFolders, ...folders];
+  const folder = spaceKey
+    ? options.find((item) => item.value === spaceKey)
+    : (folders[0] ?? newFolders[0]);
+  const space = folder?.project;
+  const models = folder
+    ? (providers.get(folder.environmentId) ?? [])
         .filter(
           (p) =>
             p.enabled &&
@@ -107,7 +186,7 @@ export function ProjectsSidebar({
         .flatMap((p) => p.models.map((m) => ({ instanceId: p.instanceId, model: m.slug })))
     : [];
   const modelLabels = new Map(
-    (space ? (providers.get(space.environmentId) ?? []) : []).map((p) => [
+    (folder ? (providers.get(folder.environmentId) ?? []) : []).map((p) => [
       p.instanceId,
       resolveProviderInstanceDisplayName(p),
     ]),
@@ -138,13 +217,13 @@ export function ProjectsSidebar({
       ];
 
   async function create() {
-    if (!space || busy || !name.trim() || !model) return;
-    const environmentId = space.environmentId;
+    if (!folder || busy || !name.trim() || !model) return;
+    const environmentId = folder.environmentId;
     const threadId = newId;
     const commandId = CommandId.make("gcode:create:" + newId);
     setBusy(true);
     setError("");
-    const submit = async () => {
+    const submit = async (projectId: ProjectId) => {
       const result = await dispatch({
         environmentId,
         input: {
@@ -152,7 +231,7 @@ export function ProjectsSidebar({
           projectArchitect: true,
           commandId,
           threadId,
-          projectId: space.id,
+          projectId,
           title: name.trim(),
           titleRenamed: true,
           modelSelection: model,
@@ -176,7 +255,24 @@ export function ProjectsSidebar({
       setOpen(false);
       onSelect(ref);
     };
-    await submit().finally(() => setBusy(false));
+    const save = async () => {
+      if (space) {
+        await submit(space.id);
+      } else {
+        const created = await createFolder(
+          {
+            environmentId,
+            name: name.trim(),
+            publishTo: null,
+            // Keep the destination even if sync times out or the architect needs a retry.
+            onCreated: ({ projectId }) => setSpaceKey(JSON.stringify([environmentId, projectId])),
+          },
+          ({ projectId }) => submit(projectId),
+        );
+        if (!created) setError(gt`No se pudo crear la carpeta.`);
+      }
+    };
+    await save().finally(() => setBusy(false));
   }
 
   async function modify(
@@ -349,14 +445,14 @@ export function ProjectsSidebar({
           if (!busy) setOpen(next);
         }}
       >
-        <DialogPopup>
+        <DialogPopup initialFocus={titleRef} bottomStickOnMobile={false}>
           <DialogHeader>
-            <DialogTitle>
+            <DialogTitle ref={titleRef} tabIndex={-1}>
               <T>Nuevo proyecto</T>
             </DialogTitle>
           </DialogHeader>
           <DialogPanel>
-            {!space ? (
+            {!options.length ? (
               <div className="grid gap-3">
                 <p>
                   {writable.size > 0
@@ -383,55 +479,56 @@ export function ProjectsSidebar({
                   void create();
                 }}
               >
-                <label>
-                  <T>Carpeta del proyecto</T>
-                  <select
-                    className={selectClass}
-                    value={JSON.stringify([space.environmentId, space.id])}
-                    onChange={(e) => {
-                      setSpaceKey(e.target.value);
-
+                <ProjectSelect
+                  label={gt`Carpeta del proyecto`}
+                  value={folder?.value ?? null}
+                  options={options}
+                  disabled={busy}
+                  onChange={(key) => {
+                    setSpaceKey(key);
+                    setError("");
+                    if (
+                      options.find((item) => item.value === key)?.environmentId !==
+                      folder?.environmentId
+                    ) {
                       setChoice("");
-                    }}
-                  >
-                    {spaces.map((p) => (
-                      <option
-                        key={JSON.stringify([p.environmentId, p.id])}
-                        value={JSON.stringify([p.environmentId, p.id])}
-                      >
-                        {p.title}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label>
+                    }
+                  }}
+                />
+                <label className="grid gap-1">
                   <T>Nombre</T>
                   <Input
                     required
+                    disabled={busy}
                     maxLength={120}
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     placeholder={gt`Nombre del proyecto`}
                   />
                 </label>
-                <label>
-                  <T>Modelo del arquitecto</T>
-                  <select
-                    className={selectClass}
-                    value={JSON.stringify(model)}
-                    onChange={(e) => setChoice(e.target.value)}
-                  >
-                    {models.map((m) => (
-                      <option key={JSON.stringify(m)} value={JSON.stringify(m)}>
-                        {modelLabels.get(m.instanceId) ?? m.instanceId} · {m.model}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                {!model && (
-                  <p role="alert">
-                    <T>No hay modelos disponibles.</T>
+                {folder?.root && (
+                  <p className="-mt-2 wrap-anywhere text-xs text-muted-foreground">
+                    {name.trim() ? getNewProjectPathPreview(folder.root, name.trim()) : folder.root}
                   </p>
+                )}
+                <ProjectSelect
+                  label={gt`Modelo del arquitecto`}
+                  value={model ? JSON.stringify(model) : null}
+                  options={models.map((m) => ({
+                    value: JSON.stringify(m),
+                    label: `${modelLabels.get(m.instanceId) ?? m.instanceId} · ${m.model}`,
+                  }))}
+                  disabled={busy}
+                  onChange={setChoice}
+                />
+                {!folder ? (
+                  <p role="alert">{gt`Selecciona una carpeta disponible.`}</p>
+                ) : (
+                  !model && (
+                    <p role="alert">
+                      <T>No hay modelos disponibles.</T>
+                    </p>
+                  )
                 )}
                 {error && <p role="alert">{error}</p>}
                 <Button disabled={busy || !name.trim() || !model} type="submit">

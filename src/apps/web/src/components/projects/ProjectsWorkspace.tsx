@@ -5,40 +5,42 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import { useEnvironmentScope } from "~/state/session";
-import * as Schema from "effect/Schema";
-import { Columns3Icon, PanelRightIcon, PauseIcon, PlayIcon } from "lucide-react";
-import { useState, type ReactNode } from "react";
-import { useLocalStorage } from "~/hooks/useLocalStorage";
-import { useThreadRouteRef } from "~/hooks/useThreadRouteTarget";
+import {
+  SmartphoneIcon,
+  FolderOpenIcon,
+  SettingsIcon,
+  PanelLeftIcon,
+  PanelRightIcon,
+  PauseIcon,
+  PlayIcon,
+} from "lucide-react";
+import { useState, type CSSProperties, type ReactNode } from "react";
+import { useShownThreadRouteTarget } from "~/hooks/useShownThreadRouteTarget";
+import { openCommandPalette } from "~/commandPaletteBus";
+import { GCODE_NAME, GCODE_DISPLAY_NAME } from "~/branding";
+import { HistoryNavigationButton } from "../sidebar/SidebarChrome";
+import { openThreadDevice } from "../chat/useRightPanelActions";
+import { closeRightPanel } from "~/lib/closeRightPanel";
+import {
+  selectActiveRightPanelSurface,
+  selectThreadRightPanelState,
+  selectProjectDeviceSurface,
+  useRightPanelStore,
+} from "~/rightPanelStore";
 import { cn, randomUUID } from "~/lib/utils";
 import { useQuietThreadShell, useServerConfigs } from "~/state/entities";
 import { orchestrationEnvironment } from "~/state/orchestration";
 import { useOrchestrationCommand } from "~/state/use-orchestration-command";
 import { buildThreadRouteParams } from "~/threadRoutes";
+import { RESIZABLE_WIDTH_PROPERTY, useResizableWidth } from "~/hooks/useResizableWidth";
+import { useProjectSidebarCollapsed } from "./useProjectSidebar";
+import { RightPanelResizeHandle } from "../preview/RightPanelResizeHandle";
+import { ProjectUsageFooter } from "./ProjectUsageFooter";
 import { ProjectsSidebar } from "./ProjectsSidebar";
 import { ProjectThreadsPanel } from "./ProjectThreadsPanel";
 
-export function useProjectsMode() {
-  const [enabled, setEnabled] = useLocalStorage("gcode.projects.v1", false, Schema.Boolean);
-  const configs = useServerConfigs();
-  const available = [...configs.values()].some((config) => config.projectArchitectV1 === true);
-  return { available, enabled: enabled && available, setEnabled };
-}
-
 const action =
   "flex min-h-8 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs font-medium hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:opacity-50";
-
-export function ProjectsEntry({ onClick }: { onClick: () => void }) {
-  return (
-    <button
-      type="button"
-      className={cn(action, "mx-2 mb-2 border bg-background")}
-      onClick={onClick}
-    >
-      <Columns3Icon size={15} /> <T>Proyectos</T>
-    </button>
-  );
-}
 
 function ProjectControls({
   threadRef,
@@ -141,18 +143,11 @@ function ProjectControls({
   );
 }
 
-export function ProjectsWorkspace({
-  children,
-  width,
-  onClassic,
-}: {
-  children: ReactNode;
-  width: number;
-  onClassic: () => void;
-}) {
+export function ProjectsWorkspace({ children, width }: { children: ReactNode; width: number }) {
   const gt = useGT();
 
-  const ref = useThreadRouteRef();
+  const { shownTarget, modalOpen } = useShownThreadRouteTarget();
+  const ref = shownTarget?.kind === "server" ? shownTarget.threadRef : null;
   const shell = useQuietThreadShell(ref);
   const configs = useServerConfigs();
   const root =
@@ -166,23 +161,72 @@ export function ProjectsWorkspace({
       : null;
   const navigate = useNavigate();
   const [tab, setTab] = useState<"projects" | "chat" | "threads">(root ? "chat" : "projects");
+  const [collapsed, setCollapsed] = useProjectSidebarCollapsed();
   const [hidden, setHidden] = useState(false);
-  const [panelWidth, setPanelWidth] = useLocalStorage("gcode.panel.width", 460, Schema.Number);
   const mobile = width < 900;
   const compact = width < 1200;
-  const left = !compact || tab === "projects";
-  const right = !!root && (mobile ? tab === "threads" : !hidden && (!compact || !left));
+  const left = mobile ? tab === "projects" : !collapsed;
+  const activeSurface = useRightPanelStore((state) =>
+    selectActiveRightPanelSurface(state.byThreadKey, root),
+  );
+  const deviceOpen = activeSurface?.kind === "device";
+  const right =
+    !!root && (mobile ? tab === "threads" : !deviceOpen && !hidden && (!compact || !left));
   const chat = !mobile || tab === "chat";
+  const maxSidebar = Math.min(520, width - (right ? 320 : 0) - 440);
+  const sidebar = useResizableWidth({
+    storageKey: "gcode.projects.width",
+    defaultWidth: 264,
+    minWidth: 210,
+    maxWidth: Math.max(210, maxSidebar),
+    edge: "right",
+  });
+  const maxPanel = Math.max(320, Math.min(600, width - (left ? sidebar.width : 0) - 440));
+  const panel = useResizableWidth({
+    storageKey: "gcode.panel.width",
+    defaultWidth: 410,
+    minWidth: 320,
+    maxWidth: maxPanel,
+    edge: "left",
+  });
   function select(next: ScopedThreadRef) {
+    if (!mobile && compact) setCollapsed(true);
     setTab("chat");
     void navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(next) });
   }
+  function toggleDevice() {
+    if (!root) return;
+    if (deviceOpen) {
+      closeRightPanel(root, activeSurface);
+      return;
+    }
+    const store = useRightPanelStore.getState();
+    const existing = selectProjectDeviceSurface(
+      selectThreadRightPanelState(store.byThreadKey, root),
+    );
+    if (existing) store.activateSurface(root, existing.id);
+    else openThreadDevice(root, configs.get(root.environmentId)?.settings ?? null);
+  }
+  const toggle = (
+    <button
+      type="button"
+      className={action}
+      aria-controls="projects-sidebar"
+      aria-expanded={left}
+      aria-label={left ? gt`Toggle Sidebar` : gt`Show sidebar`}
+      onClick={() => setCollapsed(!collapsed)}
+    >
+      <PanelLeftIcon size={16} />
+    </button>
+  );
+  const inset = { paddingLeft: "max(8px, var(--workspace-controls-left, 8px))" };
   return (
     <div className="flex h-dvh w-full min-w-0 flex-col overflow-hidden bg-background text-foreground">
-      {compact && (
+      {mobile && (
         <nav
           aria-label={gt`Vistas del proyecto`}
-          className="flex shrink-0 items-center gap-1 border-b p-1"
+          className="drag-region flex shrink-0 items-center gap-1 border-b p-1"
+          style={{ paddingLeft: "var(--workspace-controls-left, 4px)" }}
         >
           {(["projects", "chat", "threads"] as const).map((key, i) => (
             <button
@@ -203,13 +247,51 @@ export function ProjectsWorkspace({
       )}
       <div className="flex min-h-0 flex-1">
         <div
+          id="projects-sidebar"
+          style={
+            {
+              [RESIZABLE_WIDTH_PROPERTY]: `${sidebar.width}px`,
+              width: mobile ? "100%" : `var(${RESIZABLE_WIDTH_PROPERTY})`,
+            } as CSSProperties
+          }
           className={cn(
-            "min-h-0 shrink-0 flex-col border-r bg-sidebar",
-            mobile ? "w-full" : "w-60",
+            "relative min-h-0 shrink-0 flex-col border-r bg-sidebar",
             left ? "flex" : "hidden",
           )}
         >
-          <ProjectsSidebar active={root} onClassic={onClassic} onSelect={select} />
+          {!mobile && (
+            <div
+              className="drag-region flex h-[var(--workspace-topbar-height)] shrink-0 items-center gap-1 pr-2"
+              style={inset}
+            >
+              {toggle}
+              <strong className="truncate text-sm font-semibold">{GCODE_NAME}</strong>
+              {sidebar.width >= 244 && (
+                <div className="ml-auto flex">
+                  <HistoryNavigationButton direction="back" onBackdrop={false} />
+                  <HistoryNavigationButton direction="forward" onBackdrop={false} />
+                </div>
+              )}
+            </div>
+          )}
+          <ProjectsSidebar active={root} onSelect={select} />
+          {!mobile && (
+            <RightPanelResizeHandle
+              handlers={sidebar.handlers}
+              className="left-auto -right-1 outline-none [&>span]:left-1/2 [&>span]:translate-x-0 [&:hover>span]:bg-primary/60"
+              label={gt`Resize Sidebar`}
+              tabIndex={0}
+              aria-valuenow={sidebar.width}
+              aria-valuemin={210}
+              aria-valuemax={maxSidebar}
+              onKeyDown={(event) => {
+                if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+                  event.preventDefault();
+                  sidebar.setWidth(sidebar.width + (event.key === "ArrowLeft" ? -20 : 20));
+                }
+              }}
+            />
+          )}
         </div>
         <section
           aria-label={gt`Arquitecto`}
@@ -218,30 +300,77 @@ export function ProjectsWorkspace({
             chat ? "flex" : "hidden",
           )}
         >
+          {!mobile && (
+            <div
+              className="drag-region flex h-[var(--workspace-topbar-height)] shrink-0 items-center gap-2 px-3"
+              style={left ? undefined : inset}
+            >
+              {!left && toggle}
+              <span className="mr-auto truncate text-sm font-semibold">
+                {root && shell ? shell.title : GCODE_DISPLAY_NAME}
+              </span>
+              {!root && (
+                <button
+                  type="button"
+                  className={action}
+                  onClick={() => void navigate({ to: "/settings/devices" })}
+                >
+                  <SmartphoneIcon size={15} />
+                  <T>Móvil</T>
+                </button>
+              )}
+              {!left && (
+                <button
+                  type="button"
+                  className={action}
+                  aria-label={gt`Ajustes`}
+                  onClick={() => void navigate({ to: "/settings" })}
+                >
+                  <SettingsIcon size={16} />
+                </button>
+              )}
+              {root && (
+                <button
+                  type="button"
+                  aria-label={right ? gt`Ocultar hilos` : gt`Mostrar hilos`}
+                  aria-expanded={right}
+                  className={action}
+                  onClick={() => {
+                    if (deviceOpen) closeRightPanel(root, activeSurface);
+                    setHidden(right);
+                    if (compact && !right) setCollapsed(true);
+                    setTab("chat");
+                  }}
+                >
+                  <PanelRightIcon size={16} />
+                </button>
+              )}
+            </div>
+          )}
           {root && shell ? (
             <>
               <div className="flex min-h-11 shrink-0 flex-wrap items-center gap-2 border-b px-3">
-                <span className="mr-auto truncate text-sm font-semibold">
+                <span className="truncate text-sm font-semibold">
                   <T>Arquitecto</T>
                 </span>
+                <button
+                  type="button"
+                  aria-pressed={deviceOpen}
+                  onClick={toggleDevice}
+                  className={cn(
+                    action,
+                    "mr-auto",
+                    deviceOpen && "bg-accent text-accent-foreground",
+                  )}
+                >
+                  <SmartphoneIcon size={15} />
+                  <T>Móvil</T>
+                </button>
                 <ProjectControls
                   key={scopedThreadKey(root)}
                   threadRef={root}
                   tags={shell.source.tags ?? []}
                 />
-                {!mobile && (
-                  <button
-                    type="button"
-                    aria-label={right ? gt`Ocultar hilos` : gt`Mostrar hilos`}
-                    className={action}
-                    onClick={() => {
-                      setHidden(right);
-                      setTab("chat");
-                    }}
-                  >
-                    <PanelRightIcon size={16} />
-                  </button>
-                )}
               </div>
               <div className="relative flex min-h-0 flex-1 overflow-hidden [contain:layout] [&_[data-slot=sidebar-inset]]:h-full!">
                 {children}
@@ -249,19 +378,23 @@ export function ProjectsWorkspace({
             </>
           ) : (
             <div className="m-auto max-w-sm p-6 text-center">
-              <Columns3Icon className="mx-auto mb-4 text-muted-foreground" />
+              {modalOpen && (
+                <div className="absolute inset-0 -z-10 overflow-hidden">{children}</div>
+              )}
+              <img src="/gcode.png" alt="" className="mx-auto mb-4 size-16" />
               <h1 className="text-lg font-semibold">
                 <T>Elige un proyecto</T>
               </h1>
               <p className="my-2 text-sm text-muted-foreground">
-                <T>Crea un objetivo o elige una conversación para trabajar con su arquitecto.</T>
+                <T>Abre una carpeta para empezar o elige un proyecto de la barra lateral.</T>
               </p>
               <button
                 type="button"
-                className={cn(action, "mx-auto mt-4 border")}
-                onClick={onClassic}
+                className={cn(action, "mx-auto mt-4 border bg-sidebar px-3")}
+                onClick={() => openCommandPalette({ open: "add-project" })}
               >
-                <T>Volver al chat clásico</T>
+                <FolderOpenIcon size={15} />
+                <T>Abrir carpeta</T>
               </button>
             </div>
           )}
@@ -270,43 +403,36 @@ export function ProjectsWorkspace({
           <aside
             aria-label={gt`Hilos del proyecto`}
             className={cn("relative min-h-0 shrink-0 flex-col border-l", right ? "flex" : "hidden")}
-            style={{
-              width: mobile
-                ? "100%"
-                : Math.max(320, Math.min(panelWidth, width - (left ? 240 : 0) - 530)),
-            }}
+            style={
+              {
+                [RESIZABLE_WIDTH_PROPERTY]: `${panel.width}px`,
+                width: mobile ? "100%" : `var(${RESIZABLE_WIDTH_PROPERTY})`,
+                maxWidth: mobile ? "100%" : "calc(100% - 440px)",
+              } as CSSProperties
+            }
           >
             {!mobile && (
-              <input
-                aria-label={gt`Ancho de hilos`}
-                type="range"
-                min={320}
-                max={600}
-                value={panelWidth}
-                className="absolute -left-1 top-0 z-10 h-full w-2 cursor-col-resize opacity-0 focus-visible:opacity-100 [writing-mode:vertical-lr]"
+              <RightPanelResizeHandle
+                handlers={panel.handlers}
+                className="-left-1 outline-none [&>span]:left-[3px] [&>span]:translate-x-0 [&:hover>span]:bg-primary/60"
+                label={gt`Ancho de hilos`}
+                tabIndex={0}
+                aria-valuemin={320}
+                aria-valuemax={maxPanel}
+                aria-valuenow={panel.width}
                 onKeyDown={(event) => {
                   if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
                     event.preventDefault();
-                    setPanelWidth(
-                      Math.min(
-                        600,
-                        Math.max(320, panelWidth + (event.key === "ArrowLeft" ? 20 : -20)),
-                      ),
-                    );
+                    panel.setWidth(panel.width + (event.key === "ArrowLeft" ? 20 : -20));
                   }
                 }}
-                onPointerDown={(event) => event.currentTarget.setPointerCapture(event.pointerId)}
-                onPointerMove={(e) => {
-                  if (e.currentTarget.hasPointerCapture(e.pointerId))
-                    setPanelWidth(Math.max(320, Math.min(600, width - e.clientX)));
-                }}
-                readOnly
               />
             )}
             <ProjectThreadsPanel key={scopedThreadKey(root)} threadRef={root} />
           </aside>
         )}
       </div>
+      <ProjectUsageFooter />
     </div>
   );
 }

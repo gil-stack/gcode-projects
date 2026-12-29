@@ -9,8 +9,19 @@ import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import { CommandId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { DEFAULT_PROVIDER_INTERACTION_MODE } from "@t3tools/contracts/providerPolicy";
-import { ArrowLeftIcon, ArchiveIcon, PlusIcon, PinIcon, TargetIcon, Undo2Icon } from "lucide-react";
+import {
+  FolderPlusIcon,
+  SettingsIcon,
+  ArchiveIcon,
+  PlusIcon,
+  PinIcon,
+  TargetIcon,
+  Undo2Icon,
+} from "lucide-react";
 import { useState } from "react";
+import { useNavigate } from "@tanstack/react-router";
+import { openCommandPalette } from "~/commandPaletteBus";
+import { resolveProviderInstanceDisplayName } from "@t3tools/client-runtime/state/provider-instance-display";
 import { useArchivedThreadSnapshots } from "~/lib/archivedThreadsState";
 import { cn, newThreadId, randomUUID } from "~/lib/utils";
 import { useEnvironmentProviders, useEnvironments } from "~/state/environments";
@@ -41,14 +52,13 @@ const selectClass = "w-full truncate rounded-md border bg-background p-2 text-sm
 
 export function ProjectsSidebar({
   active,
-  onClassic,
   onSelect,
 }: {
   active: ScopedThreadRef | null;
-  onClassic: () => void;
   onSelect: (ref: ScopedThreadRef) => void;
 }) {
   const gt = useGT();
+  const navigate = useNavigate();
 
   const { environments } = useEnvironments();
   const enabled = environments.filter((env) => env.serverConfig?.projectArchitectV1);
@@ -77,7 +87,6 @@ export function ProjectsSidebar({
   );
   const [spaceKey, setSpaceKey] = useState("");
   const [name, setName] = useState("");
-  const [existing, setExisting] = useState("");
   const [choice, setChoice] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -85,10 +94,6 @@ export function ProjectsSidebar({
   const dispatch = useOrchestrationCommand(orchestrationEnvironment.v2.dispatchCommand);
   const space =
     spaces.find((p) => JSON.stringify([p.environmentId, p.id]) === spaceKey) ?? spaces[0];
-  const candidates = live.filter(
-    (t) => t.environmentId === space?.environmentId && t.projectId === space.id && !marked(t),
-  );
-  const selected = candidates.find((t) => keyOf(t) === existing);
   const models = space
     ? (providers.get(space.environmentId) ?? [])
         .filter(
@@ -101,6 +106,12 @@ export function ProjectsSidebar({
         )
         .flatMap((p) => p.models.map((m) => ({ instanceId: p.instanceId, model: m.slug })))
     : [];
+  const modelLabels = new Map(
+    (space ? (providers.get(space.environmentId) ?? []) : []).map((p) => [
+      p.instanceId,
+      resolveProviderInstanceDisplayName(p),
+    ]),
+  );
   const model =
     models.find((m) => JSON.stringify(m) === choice) ??
     models.find(
@@ -127,37 +138,32 @@ export function ProjectsSidebar({
       ];
 
   async function create() {
-    if (!space || busy || (existing ? !selected : !name.trim() || !model)) return;
+    if (!space || busy || !name.trim() || !model) return;
     const environmentId = space.environmentId;
-    const threadId = selected?.id ?? newId;
+    const threadId = newId;
     const commandId = CommandId.make("gcode:create:" + newId);
     setBusy(true);
     setError("");
     const submit = async () => {
-      const result = selected
-        ? await dispatch({
-            environmentId,
-            input: { type: "thread.tag.set", threadId, commandId, tag, tagged: true },
-          })
-        : await dispatch({
-            environmentId,
-            input: {
-              type: "thread.create",
-              projectArchitect: true,
-              commandId,
-              threadId,
-              projectId: space.id,
-              title: name.trim(),
-              titleRenamed: true,
-              modelSelection: model!,
-              runtimeMode: "approval-required",
-              interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
-              branch: null,
-              worktreePath: null,
-              createdBy: "user",
-              creationSource: "web",
-            },
-          });
+      const result = await dispatch({
+        environmentId,
+        input: {
+          type: "thread.create",
+          projectArchitect: true,
+          commandId,
+          threadId,
+          projectId: space.id,
+          title: name.trim(),
+          titleRenamed: true,
+          modelSelection: model,
+          runtimeMode: "approval-required",
+          interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
+          branch: null,
+          worktreePath: null,
+          createdBy: "user",
+          creationSource: "web",
+        },
+      });
       if (result._tag === "Failure") {
         setError(gt`No se pudo guardar el proyecto. Revisa la conexión y los permisos.`);
         return;
@@ -190,13 +196,18 @@ export function ProjectsSidebar({
 
   return (
     <>
-      <header className="flex h-11 shrink-0 items-center justify-between border-b px-3">
-        <strong className="text-sm">
+      <header className="grid h-9 shrink-0 grid-cols-[1fr_auto_1fr] items-center px-3">
+        <strong className="truncate text-sm">
           <T>Proyectos</T>
         </strong>
-        <Button size="sm" variant="ghost" onClick={onClassic}>
-          <ArrowLeftIcon />
-          <T>Clásico</T>
+        <Button
+          size="icon-sm"
+          variant="ghost"
+          aria-label={gt`Abrir carpeta`}
+          title={gt`Abrir carpeta`}
+          onClick={() => openCommandPalette({ open: "add-project" })}
+        >
+          <FolderPlusIcon />
         </Button>
       </header>
       <div className="grid gap-2 p-3">
@@ -204,7 +215,6 @@ export function ProjectsSidebar({
           onClick={() => {
             setName("");
             setSpaceKey("");
-            setExisting("");
             setChoice("");
             setError("");
             setNewId(newThreadId());
@@ -310,15 +320,29 @@ export function ProjectsSidebar({
                 ? gt`Sin proyectos archivados`
                 : query
                   ? gt`Sin coincidencias`
-                  : gt`Crea tu primer objetivo o elige un hilo existente.`}
+                  : gt`Crea tu primer proyecto.`}
           </p>
         )}
         {!open && (error || archive.error) && <p role="alert">{error || archive.error}</p>}
       </div>
-      <Button variant="ghost" className="m-2" onClick={() => setShowArchived(!showArchived)}>
-        <ArchiveIcon />
-        {showArchived ? gt`Ver activos` : gt`Archivados`}
-      </Button>
+      <footer className="grid shrink-0 gap-0.5 border-t p-2">
+        <Button
+          variant="ghost"
+          className="justify-start"
+          onClick={() => setShowArchived(!showArchived)}
+        >
+          <ArchiveIcon />
+          {showArchived ? gt`Ver activos` : gt`Archivados`}
+        </Button>
+        <Button
+          variant="ghost"
+          className="justify-start"
+          onClick={() => void navigate({ to: "/settings" })}
+        >
+          <SettingsIcon />
+          <T>Ajustes</T>
+        </Button>
+      </footer>
       <Dialog
         open={open}
         onOpenChange={(next) => {
@@ -333,9 +357,24 @@ export function ProjectsSidebar({
           </DialogHeader>
           <DialogPanel>
             {!space ? (
-              <p>
-                <T>Agrega un espacio de trabajo desde el chat clásico con permiso para operar.</T>
-              </p>
+              <div className="grid gap-3">
+                <p>
+                  {writable.size > 0
+                    ? gt`Abre una carpeta para usarla como espacio de trabajo.`
+                    : gt`Necesitas permisos de escritura para crear proyectos.`}
+                </p>
+                {writable.size > 0 && (
+                  <Button
+                    onClick={() => {
+                      setOpen(false);
+                      openCommandPalette({ open: "add-project" });
+                    }}
+                  >
+                    <PlusIcon />
+                    <T>Abrir carpeta</T>
+                  </Button>
+                )}
+              </div>
             ) : (
               <form
                 className="grid gap-4 text-sm"
@@ -345,13 +384,13 @@ export function ProjectsSidebar({
                 }}
               >
                 <label>
-                  <T>Espacio de trabajo</T>
+                  <T>Carpeta del proyecto</T>
                   <select
                     className={selectClass}
                     value={JSON.stringify([space.environmentId, space.id])}
                     onChange={(e) => {
                       setSpaceKey(e.target.value);
-                      setExisting("");
+
                       setChoice("");
                     }}
                   >
@@ -366,58 +405,37 @@ export function ProjectsSidebar({
                   </select>
                 </label>
                 <label>
-                  <T>Conversación</T>
+                  <T>Nombre</T>
+                  <Input
+                    required
+                    maxLength={120}
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder={gt`Nombre del proyecto`}
+                  />
+                </label>
+                <label>
+                  <T>Modelo del arquitecto</T>
                   <select
                     className={selectClass}
-                    value={existing}
-                    onChange={(e) => setExisting(e.target.value)}
+                    value={JSON.stringify(model)}
+                    onChange={(e) => setChoice(e.target.value)}
                   >
-                    <option value="">
-                      <T>Nueva conversación</T>
-                    </option>
-                    {candidates.map((t) => (
-                      <option key={keyOf(t)} value={keyOf(t)}>
-                        {t.title}
+                    {models.map((m) => (
+                      <option key={JSON.stringify(m)} value={JSON.stringify(m)}>
+                        {modelLabels.get(m.instanceId) ?? m.instanceId} · {m.model}
                       </option>
                     ))}
                   </select>
                 </label>
-                {!existing && (
-                  <>
-                    <label>
-                      <T>Nombre</T>
-                      <Input
-                        required
-                        maxLength={120}
-                        value={name}
-                        onChange={(e) => setName(e.target.value)}
-                        placeholder={gt`Exportar movimientos`}
-                      />
-                    </label>
-                    <label>
-                      <T>Modelo del arquitecto</T>
-                      <select
-                        className={selectClass}
-                        value={JSON.stringify(model)}
-                        onChange={(e) => setChoice(e.target.value)}
-                      >
-                        {models.map((m) => (
-                          <option key={JSON.stringify(m)} value={JSON.stringify(m)}>
-                            {m.instanceId} · {m.model}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    {!model && (
-                      <p role="alert">
-                        <T>No hay modelos disponibles.</T>
-                      </p>
-                    )}
-                  </>
+                {!model && (
+                  <p role="alert">
+                    <T>No hay modelos disponibles.</T>
+                  </p>
                 )}
                 {error && <p role="alert">{error}</p>}
-                <Button disabled={busy || (!existing && (!name.trim() || !model))} type="submit">
-                  {existing ? gt`Usar conversación` : gt`Crear proyecto`}
+                <Button disabled={busy || !name.trim() || !model} type="submit">
+                  <T>Crear proyecto</T>
                 </Button>
               </form>
             )}

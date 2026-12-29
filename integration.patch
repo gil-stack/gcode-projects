@@ -1076,6 +1076,52 @@ index 2ba9a7b4..0118944e 100644
          {isElectron ? <HistorySwipeNavigation /> : null}
        </SidebarProvider>
      </PanelAnimationSuppressionProvider>
+diff --git a/apps/web/src/components/chat/ComposerPendingUserInputPanel.browser.test.tsx b/apps/web/src/components/chat/ComposerPendingUserInputPanel.browser.test.tsx
+index 48f07cd0..c37a9c5b 100644
+--- a/apps/web/src/components/chat/ComposerPendingUserInputPanel.browser.test.tsx
++++ b/apps/web/src/components/chat/ComposerPendingUserInputPanel.browser.test.tsx
+@@ -45,6 +45,22 @@ function panel(onToggleOption: (questionId: string, optionValue: string) => bool
+   );
+ }
+
++it("marks keyboard focus on the question title without framing the whole row", async () => {
++  await using screen = await render(
++    <>
++      <button type="button">Before question</button>
++      {panel(() => true)}
++    </>,
++  );
++  screen.getByText("Before question").element().focus();
++  await userEvent.tab();
++  const title = screen.getByText("Rollout").element();
++  const toggle = title.closest("button")!;
++  expect(document.activeElement).toBe(toggle);
++  expect(getComputedStyle(toggle).outlineStyle).toBe("none");
++  expect(getComputedStyle(title).textDecorationLine).toContain("underline");
++});
++
+ it.each<{ focus: string; control: ReactNode; toggles: boolean }>([
+   { focus: "a page button", control: <button type="button" aria-label="Focused" />, toggles: true },
+   {
+diff --git a/apps/web/src/components/chat/ComposerPendingUserInputPanel.tsx b/apps/web/src/components/chat/ComposerPendingUserInputPanel.tsx
+index 2f664b8d..790fc85d 100644
+--- a/apps/web/src/components/chat/ComposerPendingUserInputPanel.tsx
++++ b/apps/web/src/components/chat/ComposerPendingUserInputPanel.tsx
+@@ -264,12 +264,12 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
+             : gt`Hide the question and its options`
+         }
+         data-pending-user-input-toggle={isCollapsed ? "collapsed" : "expanded"}
+-        className="px-4 py-1.5"
++        className="px-4 py-1.5 [&:is(button)]:focus-visible:outline-none"
+       >
+         <ComposerBanner.Content>
+           <span
+             className={cn(
+-              "min-w-0 text-muted-foreground",
++              "min-w-0 text-muted-foreground underline-offset-4 group-focus-visible/banner-row:underline",
+               isCollapsed ? "max-w-1/2 truncate" : "wrap-anywhere",
+             )}
+             dir={textDirection(activeQuestion.header)}
 diff --git a/apps/web/src/components/chat/TimelineAssistantRows.tsx b/apps/web/src/components/chat/TimelineAssistantRows.tsx
 index 87205d86..5d0dfdd3 100644
 --- a/apps/web/src/components/chat/TimelineAssistantRows.tsx
